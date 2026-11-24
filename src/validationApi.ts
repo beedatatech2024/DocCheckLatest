@@ -1,0 +1,71 @@
+export type CheckResult = "pass" | "fail" | "skipped";
+export type ValidationStatus = "passed" | "failed" | "review";
+
+export interface ValidationCheck {
+  id: string;
+  name: string;
+  result: CheckResult;
+  detail: string;
+  heuristic?: boolean;
+}
+
+export interface ValidationResponse {
+  status: ValidationStatus;
+  checks: ValidationCheck[];
+}
+
+export interface ValidationForm {
+  lastName: string;
+  firstName: string;
+  licenseNumber: string;
+  dateOfBirth: string;
+  sex: "M" | "F";
+  issueDate: string;
+  expirationDate: string;
+  documentDiscriminator: string;
+  secretaryOfState: string;
+  limitedTerm: boolean;
+  heightInches: string;
+  weightPounds: string;
+}
+
+function isValidationResponse(value: unknown): value is ValidationResponse {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as { status?: unknown; checks?: unknown };
+  if (!(["passed", "failed", "review"] as unknown[]).includes(candidate.status)) return false;
+  if (!Array.isArray(candidate.checks)) return false;
+  return candidate.checks.every((check: unknown) => {
+    if (!check || typeof check !== "object") return false;
+    const item = check as Record<string, unknown>;
+    return typeof item.id === "string"
+      && typeof item.name === "string"
+      && typeof item.detail === "string"
+      && (["pass", "fail", "skipped"] as unknown[]).includes(item.result);
+  });
+}
+
+export async function validateId(form: ValidationForm): Promise<ValidationResponse> {
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !anonKey) throw new Error("The validation service is not configured.");
+
+  const response = await fetch(`${supabaseUrl}/functions/v1/validate-id`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${anonKey}`,
+      Apikey: anonKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(form),
+  });
+
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+      ? body.error
+      : "The validation service could not process this request.";
+    throw new Error(message);
+  }
+  if (!isValidationResponse(body)) throw new Error("The validation service returned an invalid result.");
+  return body;
+}
