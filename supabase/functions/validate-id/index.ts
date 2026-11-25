@@ -1,31 +1,23 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { inputSchema, validateInput } from "./validation.ts";
 
-const configuredOrigin = Deno.env.get("APP_ORIGIN");
 const rateLimitWindowMs = 60_000;
 const rateLimit = 30;
 
-function getCorsHeaders(requestOrigin: string | null): Record<string, string> {
-  const origin = configuredOrigin
-    ? requestOrigin === configuredOrigin ? configuredOrigin : "null"
-    : "*";
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
-    "Vary": "Origin",
-  };
-}
+const corsHeaders: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+};
 
 function jsonResponse(
-  requestOrigin: string | null,
   body: Record<string, unknown>,
   status = 200,
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...getCorsHeaders(requestOrigin),
+      ...corsHeaders,
       "Content-Type": "application/json",
     },
   });
@@ -69,9 +61,6 @@ async function isRateLimited(request: Request): Promise<boolean> {
 }
 
 Deno.serve(async (request: Request) => {
-  const requestOrigin = request.headers.get("Origin");
-  const corsHeaders = getCorsHeaders(requestOrigin);
-
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
   }
@@ -79,26 +68,23 @@ Deno.serve(async (request: Request) => {
   try {
     const forwardedProtocol = request.headers.get("x-forwarded-proto");
     if (forwardedProtocol && forwardedProtocol !== "https") {
-      return jsonResponse(requestOrigin, { error: "Secure connections are required." }, 400);
+      return jsonResponse({ error: "Secure connections are required." }, 400);
     }
     if (request.method !== "POST") {
-      return jsonResponse(requestOrigin, { error: "Only POST requests are supported." }, 405);
-    }
-    if (configuredOrigin && requestOrigin !== configuredOrigin) {
-      return jsonResponse(requestOrigin, { error: "This application origin is not allowed." }, 403);
+      return jsonResponse({ error: "Only POST requests are supported." }, 405);
     }
     if (await isRateLimited(request)) {
-      return jsonResponse(requestOrigin, { error: "Too many requests. Please try again shortly." }, 429);
+      return jsonResponse({ error: "Too many requests. Please try again shortly." }, 429);
     }
 
     const body: unknown = await request.json();
     const parsed = inputSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonResponse(requestOrigin, { error: "Please check the submitted fields." }, 400);
+      return jsonResponse({ error: "Please check the submitted fields." }, 400);
     }
 
-    return jsonResponse(requestOrigin, validateInput(parsed.data));
+    return jsonResponse(validateInput(parsed.data));
   } catch {
-    return jsonResponse(requestOrigin, { error: "Unable to process this validation request." }, 500);
+    return jsonResponse({ error: "Unable to process this validation request." }, 500);
   }
 });
