@@ -284,11 +284,13 @@ export default function App() {
                 <div className="sm:col-span-2"><TextField id="backClassDescription" label="Class description" value={form.backClassDescription} onChange={(event) => updateText("backClassDescription", event.target.value)} placeholder="Single Veh GVWR 16000 or Less Except Cycles" required={backActive} disabled={!backActive} /></div>
                 <TextField id="backEndorsements" label="Endorsements" value={form.backEndorsements} onChange={(event) => updateText("backEndorsements", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
                 <TextField id="backRestrictions" label="Restrictions" value={form.backRestrictions} onChange={(event) => updateText("backRestrictions", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
+                {/* Temporarily disabled while a better scanning process is evaluated.
                 <div className="sm:col-span-2">
                   <label className={labelClass} htmlFor="barcodeText">Decoded barcode text <span className="font-normal text-slate-500">(optional)</span></label>
                   <textarea id="barcodeText" value={form.barcodeText} onChange={(event) => setForm((current) => ({ ...current, barcodeText: event.target.value }))} className={`${textInputClass} min-h-32 resize-y font-mono`} placeholder="DAQS35206092688&#10;DBB03261992&#10;DCSMAGADI&#10;DACVENKATA" autoComplete="off" disabled={!backActive} />
                   <p className="mt-1 text-xs text-slate-500">Paste raw AAMVA-style lines from a barcode scanner or decoder app.</p>
                 </div>
+                */}
               </div>
             </section>
 
