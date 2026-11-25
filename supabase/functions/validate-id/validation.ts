@@ -1,4 +1,5 @@
 import { z } from "npm:zod@3.25.76";
+import { checkLicenseNumber, expectedNameCode, LICENSE_RE } from "./ilLicense.ts";
 
 export const validationConfig = {
   minimumAgeAtIssue: 15,
@@ -64,42 +65,6 @@ function formatDdDate(date: Date): string {
   return `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, "0")}${String(date.getUTCDate()).padStart(2, "0")}`;
 }
 
-function soundex(value: string): string {
-  const letters = normalizeLetters(value);
-  if (!letters) return "";
-
-  const groups: Record<string, string> = {
-    BFPV: "1",
-    CGJKQSXZ: "2",
-    DT: "3",
-    L: "4",
-    MN: "5",
-    R: "6",
-  };
-  const codeFor = (letter: string): string => {
-    for (const [group, code] of Object.entries(groups)) {
-      if (group.includes(letter)) return code;
-    }
-    return "0";
-  };
-
-  let result = letters[0];
-  let previous = codeFor(letters[0]);
-  for (const letter of letters.slice(1)) {
-    const code = codeFor(letter);
-    if (code !== "0" && code !== previous) result += code;
-    if (code !== "0") previous = code;
-    if (result.length === 4) break;
-  }
-  return result.padEnd(4, "0");
-}
-
-function getBirthSexCode(date: Date, sex: "M" | "F"): string {
-  const year = String(date.getUTCFullYear() % 100).padStart(2, "0");
-  const dayCode = (date.getUTCMonth() * 31) + date.getUTCDate() + (sex === "F" ? 600 : 0);
-  return `${year}${String(dayCode).padStart(3, "0")}`;
-}
-
 function getAgeAtDate(dateOfBirth: Date, dateOfIssue: Date): number {
   let age = dateOfIssue.getUTCFullYear() - dateOfBirth.getUTCFullYear();
   const birthdayThisYear = new Date(Date.UTC(
@@ -123,67 +88,57 @@ function makeCheck(
 
 export function validateInput(input: ValidationInput, now: Date = new Date()): ValidationResponse {
   const licenseNumber = input.licenseNumber.toUpperCase();
-  const compactLicense = licenseNumber.replace(/-/g, "");
   const dateOfBirth = parseIsoDate(input.dateOfBirth);
   const issueDate = parseIsoDate(input.issueDate);
   const expirationDate = parseIsoDate(input.expirationDate);
   const checks: ValidationCheck[] = [];
+  const licenseFormat = LICENSE_RE.test(licenseNumber);
+  const licenseChecks = dateOfBirth
+    ? checkLicenseNumber(licenseNumber, input.lastName, input.dateOfBirth, input.sex)
+    : [];
+  const helperCheck = (id: string) => licenseChecks.find((check) => check.id === id);
 
-  checks.push(
-    makeCheck(
-      "license_format",
-      "License number format",
-      /^[A-Z]\d{3}-\d{4}-\d{4}$/.test(licenseNumber) ? "pass" : "fail",
-      /^[A-Z]\d{3}-\d{4}-\d{4}$/.test(licenseNumber)
-        ? "The license number matches the expected A123-4567-8901 format."
-        : "Expected one letter followed by three, four, and four digits separated by hyphens.",
-    ),
-  );
+  const formatCheck = helperCheck("format");
+  checks.push(makeCheck(
+    "license_format",
+    "License number format",
+    formatCheck?.result ?? (licenseFormat ? "pass" : "fail"),
+    formatCheck?.detail ?? (licenseFormat ? "Matches A123-4567-8901." : "Expected format A123-4567-8901."),
+  ));
 
   const expectedFirstLetter = normalizeLetters(input.lastName)[0];
   const firstLetterPass = Boolean(expectedFirstLetter && licenseNumber[0] === expectedFirstLetter);
-  checks.push(
-    makeCheck(
-      "first_letter",
-      "Last-name initial",
-      firstLetterPass ? "pass" : "fail",
-      firstLetterPass
-        ? `The license starts with ${expectedFirstLetter}, matching the last name.`
-        : `Expected the license to start with ${expectedFirstLetter ?? "the last-name initial"}, found ${licenseNumber[0] ?? "no letter"}.`,
-    ),
-  );
+  checks.push(makeCheck(
+    "first_letter",
+    "Last-name initial",
+    firstLetterPass ? "pass" : "fail",
+    firstLetterPass
+      ? `The license starts with ${expectedFirstLetter}, matching the last name.`
+      : `Expected the license to start with ${expectedFirstLetter ?? "the last-name initial"}, found ${licenseNumber[0] ?? "no letter"}.`,
+  ));
 
-  const expectedSoundex = soundex(input.lastName);
-  const actualSoundex = compactLicense.slice(0, 4);
-  const nameCodePass = Boolean(expectedSoundex && actualSoundex === expectedSoundex);
-  checks.push(
-    makeCheck(
-      "name_code",
-      "Name code",
-      nameCodePass ? "pass" : "fail",
-      nameCodePass
-        ? `The license name code ${actualSoundex} matches the last name.`
-        : `Expected the name code ${expectedSoundex || "from the last name"}, found ${actualSoundex || "none"}.`,
-    ),
-  );
+  const nameCheck = helperCheck("name_code");
+  const expectedName = expectedNameCode(input.lastName);
+  const actualName = licenseFormat ? licenseNumber.replace(/-/g, "").slice(0, 4) : "";
+  const fallbackNamePass = licenseFormat && actualName === expectedName;
+  checks.push(makeCheck(
+    "name_code",
+    "Name code",
+    nameCheck?.result ?? (licenseFormat ? (fallbackNamePass ? "pass" : "fail") : "skipped"),
+    nameCheck?.detail ?? (licenseFormat
+      ? fallbackNamePass
+        ? `The license name code ${actualName} matches the last name.`
+        : `Expected the name code ${expectedName}, found ${actualName}.`
+      : `Expected the name code ${expectedName} after the license format is corrected.`),
+  ));
 
-  const actualBirthSexCode = compactLicense.slice(-5);
-  if (!dateOfBirth) {
-    checks.push(makeCheck("birth_sex_code", "Birth and sex code", "skipped", "The date of birth is not a valid date, so the encoded value could not be evaluated."));
-  } else {
-    const expectedBirthSexCode = getBirthSexCode(dateOfBirth, input.sex);
-    const birthSexPass = actualBirthSexCode === expectedBirthSexCode;
-    checks.push(
-      makeCheck(
-        "birth_sex_code",
-        "Birth and sex code",
-        birthSexPass ? "pass" : "fail",
-        birthSexPass
-          ? `The final five digits ${actualBirthSexCode} match the date of birth and sex.`
-          : `Expected the final five digits to be ${expectedBirthSexCode}, found ${actualBirthSexCode || "none"}.`,
-      ),
-    );
-  }
+  const birthCheck = helperCheck("birth_code");
+  checks.push(makeCheck(
+    "birth_sex_code",
+    "Birth and sex code",
+    birthCheck?.result ?? "skipped",
+    birthCheck?.detail ?? "The date of birth must be valid before the encoded value can be evaluated.",
+  ));
 
   if (!issueDate) {
     checks.push(makeCheck("secretary_of_state", "Secretary of State", "skipped", "The issue date is not valid, so the officeholder could not be evaluated."));
