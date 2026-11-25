@@ -1,4 +1,4 @@
-export type CheckResult = "pass" | "fail" | "skipped";
+export type CheckResult = "pass" | "fail" | "skipped" | "review";
 export type ValidationStatus = "passed" | "failed" | "review";
 export type CheckGroup = "front" | "front_back";
 
@@ -14,6 +14,7 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: ValidationStatus;
   checks: ValidationCheck[];
+  coverage?: "low" | "medium";
 }
 
 export interface ValidationForm {
@@ -33,6 +34,8 @@ export interface ValidationForm {
   frontRestrictions: string;
   limitedTerm: boolean;
   realId: boolean;
+  txDirectorName: string;
+  txStarColor: "gold" | "black" | "none" | "unknown";
   heightInches: string;
   weightPounds: string;
   backLicenseNumber: string;
@@ -46,16 +49,17 @@ export interface ValidationForm {
 
 function isValidationResponse(value: unknown): value is ValidationResponse {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as { status?: unknown; checks?: unknown };
+  const candidate = value as { status?: unknown; checks?: unknown; coverage?: unknown };
   if (!( ["passed", "failed", "review"] as unknown[]).includes(candidate.status)) return false;
   if (!Array.isArray(candidate.checks)) return false;
+  if (candidate.coverage !== undefined && !( ["low", "medium"] as unknown[]).includes(candidate.coverage)) return false;
   return candidate.checks.every((check: unknown) => {
     if (!check || typeof check !== "object") return false;
     const item = check as Record<string, unknown>;
     return typeof item.id === "string"
       && typeof item.name === "string"
       && typeof item.detail === "string"
-      && (["pass", "fail", "skipped"] as unknown[]).includes(item.result)
+      && (["pass", "fail", "skipped", "review"] as unknown[]).includes(item.result)
       && (["front", "front_back"] as unknown[]).includes(item.group);
   });
 }

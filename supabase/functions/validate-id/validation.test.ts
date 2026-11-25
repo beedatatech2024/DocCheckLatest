@@ -93,7 +93,17 @@ const txCase: ValidationInput = {
   issuingState: "TX",
   licenseNumber: "12345678",
   backLicenseNumber: "12345678",
+  txDirectorName: "",
+  txStarColor: "black",
+  documentDiscriminator: "",
+  secretaryOfState: "",
 };
+
+function checkResultFor(input: ValidationInput, id: string): { result: string; detail: string } {
+  const check = validateInput(input, new Date("2024-01-01T00:00:00.000Z")).checks.find((item) => item.id === id);
+  if (!check) throw new Error(`Missing check: ${id}`);
+  return { result: check.result, detail: check.detail };
+}
 
 Deno.test("Georgia uses its nine-digit format and no Illinois-only checks", () => {
   const result = validateInput(gaCase, new Date("2024-01-01T00:00:00.000Z"));
@@ -119,4 +129,50 @@ Deno.test("Texas uses its eight-digit format and no Illinois-only checks", () =>
 Deno.test("Texas wrong digit count fails", () => {
   const input = { ...txCase, licenseNumber: "123456789", backLicenseNumber: "123456789" };
   if (checkResult(input, "license_format") !== "fail") throw new Error("TX format mismatch should fail");
+});
+
+Deno.test("Texas standard card passes all Texas checks", () => {
+  const result = validateInput(txCase, new Date("2024-01-01T00:00:00.000Z"));
+  for (const id of ["tx_expiration", "tx_director", "tx_star", "tx_dd_length", "tx_photo"]) {
+    if (checkResult(txCase, id) === "fail") throw new Error(`${id} should not fail on a standard card`);
+  }
+  if (checkResult(txCase, "tx_photo") !== "skipped") throw new Error("TX photo check should be skipped");
+  if (result.status !== "passed") throw new Error(`Expected passed, got ${result.status}`);
+});
+
+Deno.test("Texas expiry not on birthday reviews", () => {
+  const input = { ...txCase, expirationDate: "2026-04-01" };
+  if (checkResultFor(input, "tx_expiration").result !== "review") throw new Error("Non-birthday expiry should review");
+});
+
+Deno.test("Texas 12-year expiry span reviews", () => {
+  const input = { ...txCase, expirationDate: "2032-03-26" };
+  const outcome = checkResultFor(input, "tx_expiration");
+  if (outcome.result !== "review") throw new Error("12-year span should review");
+  if (!outcome.detail.includes("A new Texas license expires about 8 years out")) throw new Error("Expected span reason text");
+});
+
+Deno.test("Texas McCraw on a 2025-03-01 issue date fails", () => {
+  const input = { ...txCase, issueDate: "2025-03-01", txDirectorName: "Steven C. McCraw" };
+  if (checkResultFor(input, "tx_director").result !== "fail") throw new Error("McCraw in 2025 should fail");
+});
+
+Deno.test("Texas Martin on a 2025-03-01 issue date passes", () => {
+  const input = { ...txCase, issueDate: "2025-03-01", txDirectorName: "Freeman F. Martin" };
+  if (checkResultFor(input, "tx_director").result !== "pass") throw new Error("Martin in 2025 should pass");
+});
+
+Deno.test("Texas gold star after redesign reviews", () => {
+  const input = { ...txCase, issueDate: "2025-09-01", txStarColor: "gold" };
+  if (checkResultFor(input, "tx_star").result !== "review") throw new Error("Gold star after redesign should review");
+});
+
+Deno.test("Texas director omitted is skipped", () => {
+  if (checkResultFor(txCase, "tx_director").result !== "skipped") throw new Error("Omitted director should be skipped");
+});
+
+Deno.test("Texas DD length stays skipped while unconfigured", () => {
+  const outcome = checkResultFor(txCase, "tx_dd_length");
+  if (outcome.result !== "skipped") throw new Error("DD length should be skipped");
+  if (!outcome.detail.includes("confirm on real cards first")) throw new Error("Expected DD-length skip reason");
 });

@@ -18,6 +18,8 @@ const initialForm: ValidationForm = {
   frontRestrictions: "",
   limitedTerm: false,
   realId: false,
+  txDirectorName: "",
+  txStarColor: "unknown",
   heightInches: "",
   weightPounds: "",
   backLicenseNumber: "",
@@ -31,7 +33,7 @@ const initialForm: ValidationForm = {
 
 const textInputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-sm font-medium text-slate-800";
-type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "issuingState" | "verificationScope">;
+type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "txStarColor" | "issuingState" | "verificationScope">;
 
 interface TextFieldProps {
   id: string;
@@ -100,6 +102,11 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
             The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. the state motor-vehicle agency or an ID verification service).
           </p>
         )}
+        {form.issuingState === "TX" && (
+          <p className="mt-4 border-t border-amber-200 pt-4 text-sm font-medium leading-6">
+            Coverage: Low — printed-field checks only. The star, director, and expiry rules add confidence but no barcode was read, so coverage stays Low for Texas.
+          </p>
+        )}
 
       </div>
 
@@ -134,7 +141,7 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
                       </div>
                       <div>
                         <p className={`text-xs font-semibold uppercase tracking-wide ${check.result === "pass" ? "text-emerald-700" : check.result === "fail" ? "text-red-700" : "text-amber-700"}`}>
-                          {check.result === "pass" ? "Pass" : check.result === "fail" ? "Fail" : "Skipped"}
+                          {check.result === "pass" ? "Pass" : check.result === "fail" ? "Fail" : check.result === "review" ? "Review" : "Skipped"}
                         </p>
                         <p className="mt-1 text-sm leading-6 text-slate-600">{check.detail}</p>
                       </div>
@@ -277,6 +284,26 @@ export default function App() {
                 )}
                 {form.issuingState === "IL" && (
                   <TextField id="secretaryOfState" label="Secretary of State name" value={form.secretaryOfState} onChange={(event) => updateText("secretaryOfState", event.target.value)} placeholder="Jesse White" required={frontActive} disabled={!frontActive} />
+                )}
+                {form.issuingState === "TX" && (
+                  <TextField id="txDirectorName" label="Director name printed on card (optional)" value={form.txDirectorName} onChange={(event) => updateText("txDirectorName", event.target.value)} placeholder="Steven C. McCraw" disabled={!frontActive} />
+                )}
+                {form.issuingState === "TX" && (
+                  <div>
+                    <label className={labelClass} htmlFor="txStarColor">REAL ID star color (optional)</label>
+                    <select
+                      id="txStarColor"
+                      value={form.txStarColor}
+                      onChange={(event) => setForm((current) => ({ ...current, txStarColor: event.target.value as ValidationForm["txStarColor"] }))}
+                      className={textInputClass}
+                      disabled={!frontActive}
+                    >
+                      <option value="unknown">Unknown / not sure</option>
+                      <option value="gold">Gold</option>
+                      <option value="black">Black</option>
+                      <option value="none">No star</option>
+                    </select>
+                  </div>
                 )}
                 <TextField id="licenseClass" label="License class" value={form.licenseClass} onChange={(event) => updateText("licenseClass", event.target.value.toUpperCase())} placeholder="D" required={frontActive} disabled={!frontActive} />
                 <TextField id="frontEndorsements" label="Front endorsements" value={form.frontEndorsements} onChange={(event) => updateText("frontEndorsements", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />

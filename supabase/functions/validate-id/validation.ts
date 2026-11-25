@@ -1,6 +1,7 @@
 import { z } from "npm:zod@3.25.76";
 import { checkLicenseNumber, expectedNameCode, LICENSE_RE } from "./ilLicense.ts";
 import { getStateRule, type StateRule } from "./stateRules/index.ts";
+import { texasDirectorCheck, texasDdLengthCheck, texasExpiryCheck, texasPhotoCheck, texasStarCheck } from "./stateRules/TX.ts";
 
 export const validationConfig = {
   minimumAgeAtIssue: 15,
@@ -39,6 +40,8 @@ const baseInputSchema = z.object({
   frontRestrictions: optionalText,
   limitedTerm: z.boolean().default(false),
   realId: z.boolean().default(false),
+  txDirectorName: z.string().trim().max(80).optional().default(""),
+  txStarColor: z.enum(["gold", "black", "none", "unknown"]).optional().default("unknown"),
   heightInches: optionalShortText,
   weightPounds: optionalShortText,
   backLicenseNumber: optionalShortText,
@@ -76,7 +79,7 @@ export const inputSchema = baseInputSchema.superRefine((input, context) => {
 
 export type ValidationInput = z.infer<typeof baseInputSchema>;
 export type VerificationScope = "front" | "back" | "both";
-export type CheckResult = "pass" | "fail" | "skipped";
+export type CheckResult = "pass" | "fail" | "skipped" | "review";
 export type CheckGroup = "front" | "front_back";
 
 export interface ValidationCheck {
@@ -157,7 +160,7 @@ function makeCheck(
 function responseForChecks(checks: ValidationCheck[]): ValidationResponse {
   const status = checks.some((check) => check.result === "fail")
     ? "failed"
-    : checks.some((check) => check.result === "skipped")
+    : checks.some((check) => check.result === "skipped" || check.result === "review")
       ? "review"
       : "passed";
   return { status, checks };
@@ -335,6 +338,28 @@ export function validateInput(input: ValidationInput, now: Date = new Date()): V
           ? "Dates are in a valid order. Warning: a non-limited-term expiration does not match the holder's birthday."
           : "The dates are valid, ordered correctly, and meet the minimum age rule.",
     ));
+  }
+
+  if (stateRule?.code === "TX") {
+    const expiry = texasExpiryCheck({
+      dateOfBirth,
+      issueDate,
+      expirationDate,
+      limitedTerm: input.limitedTerm,
+    });
+    checks.push(makeCheck("front", "tx_expiration", "Expiration rule", expiry.result, expiry.detail));
+
+    const director = texasDirectorCheck({ issueDate, directorName: input.txDirectorName });
+    checks.push(makeCheck("front", "tx_director", "DPS director", director.result, director.detail));
+
+    const star = texasStarCheck({ issueDate, starColor: input.txStarColor });
+    checks.push(makeCheck("front", "tx_star", "REAL ID star color", star.result, star.detail));
+
+    const ddLength = texasDdLengthCheck(input.documentDiscriminator);
+    checks.push(makeCheck("front", "tx_dd_length", "Document discriminator length", ddLength.result, ddLength.detail));
+
+    const photo = texasPhotoCheck();
+    checks.push(makeCheck("front", "tx_photo", "Photo color", photo.result, photo.detail));
   }
 
   const height = input.heightInches ? Number(input.heightInches) : null;
