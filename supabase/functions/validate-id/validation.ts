@@ -234,7 +234,6 @@ function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse
   const revDateIsPast = Boolean(revDate && revDate < today);
   checks.push(makeCheck("front_back", "revision_date", "Revision date", revDateIsPast ? "pass" : stateRule ? "skipped" : "fail", revDateIsPast ? "The revision date is valid and in the past." : stateRule ? "No revision-date rule is configured for this state." : "The revision date must be a valid date in the past."));
 
-  const stateRule = getStateRule(input.issuingState);
   if (!input.barcodeText.trim()) {
     checks.push(makeCheck("barcode", "barcode_format", "Barcode format", "skipped", "No decoded barcode text was provided."));
   } else {
