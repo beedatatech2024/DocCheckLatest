@@ -1,6 +1,29 @@
 export type CheckResult = "pass" | "fail" | "skipped" | "review";
 export type ValidationStatus = "passed" | "failed" | "review";
 export type CheckGroup = "front" | "front_back";
+export type Coverage = "high" | "medium" | "low";
+
+export type UsState =
+  | "AL" | "AK" | "AZ" | "AR" | "CA" | "CO" | "CT" | "DE" | "DC" | "FL"
+  | "GA" | "HI" | "IA" | "ID" | "IL" | "IN" | "KS" | "KY" | "LA" | "ME"
+  | "MD" | "MA" | "MI" | "MN" | "MS" | "MO" | "MT" | "NE" | "NV" | "NH"
+  | "NJ" | "NM" | "NY" | "NC" | "ND" | "OH" | "OK" | "OR" | "PA" | "RI"
+  | "SC" | "SD" | "TN" | "TX" | "UT" | "VT" | "VA" | "WA" | "WV" | "WI"
+  | "WY";
+
+export const stateNames: Record<UsState, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+  CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida",
+  GA: "Georgia", HI: "Hawaii", IA: "Iowa", ID: "Idaho", IL: "Illinois",
+  IN: "Indiana", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine",
+  MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi",
+  MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
+  NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
+  OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island",
+  SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah",
+  VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin",
+  WY: "Wyoming",
+};
 
 export interface ValidationCheck {
   id: string;
@@ -14,12 +37,13 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: ValidationStatus;
   checks: ValidationCheck[];
-  coverage?: "low" | "medium";
+  coverage: Coverage;
 }
 
 export interface ValidationForm {
-  issuingState: "IL" | "GA" | "TX";
+  issuingState: UsState;
   verificationScope: "front" | "back" | "both";
+  barcodeText: string;
   lastName: string;
   firstName: string;
   licenseNumber: string;
@@ -52,7 +76,7 @@ function isValidationResponse(value: unknown): value is ValidationResponse {
   const candidate = value as { status?: unknown; checks?: unknown; coverage?: unknown };
   if (!( ["passed", "failed", "review"] as unknown[]).includes(candidate.status)) return false;
   if (!Array.isArray(candidate.checks)) return false;
-  if (candidate.coverage !== undefined && !( ["low", "medium"] as unknown[]).includes(candidate.coverage)) return false;
+  if (!( ["high", "medium", "low"] as unknown[]).includes(candidate.coverage)) return false;
   return candidate.checks.every((check: unknown) => {
     if (!check || typeof check !== "object") return false;
     const item = check as Record<string, unknown>;

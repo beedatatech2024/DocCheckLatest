@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { validateId, type CheckGroup, type CheckResult, type ValidationForm, type ValidationResponse } from "./validationApi";
+import { validateId, stateNames, type Coverage, type CheckGroup, type CheckResult, type UsState, type ValidationForm, type ValidationResponse } from "./validationApi";
 
 const initialForm: ValidationForm = {
   issuingState: "IL",
   verificationScope: "both",
+  barcodeText: "",
   lastName: "",
   firstName: "",
   licenseNumber: "",
@@ -33,7 +34,7 @@ const initialForm: ValidationForm = {
 
 const textInputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-sm font-medium text-slate-800";
-type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "txStarColor" | "issuingState" | "verificationScope">;
+type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "txStarColor" | "issuingState" | "verificationScope" | "barcodeText">;
 
 interface TextFieldProps {
   id: string;
@@ -80,6 +81,12 @@ const groupTitles: Record<CheckGroup, string> = {
   front_back: "Front vs. back checks",
 };
 
+const coverageLabels: Record<Coverage, { text: string; tone: string }> = {
+  high: { text: "Coverage: High — printed fields plus a matching barcode issuer", tone: "border-emerald-200 bg-emerald-50 text-emerald-900" },
+  medium: { text: "Coverage: Medium — a barcode was read, but the issuer needs review", tone: "border-amber-200 bg-amber-50 text-amber-900" },
+  low: { text: "Coverage: Low — printed-field checks only; no barcode was read", tone: "border-slate-200 bg-slate-50 text-slate-700" },
+};
+
 function ResultPanel({ result, form }: { result: ValidationResponse; form: ValidationForm }) {
   const status = result.status === "passed"
     ? { title: "Passed consistency checks", tone: "border-emerald-200 bg-emerald-50 text-emerald-950", icon: "✓" }
@@ -97,6 +104,7 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
             <p className="mt-1 text-sm leading-6 opacity-90">This is a screening aid, not proof of authenticity.</p>
           </div>
         </div>
+        <p className="mt-3 inline-flex rounded-lg border border-white/60 bg-white/60 px-3 py-1.5 text-xs font-semibold">{stateNames[form.issuingState]} · {coverageLabels[result.coverage].text}</p>
         {result.status === "passed" && (
           <p className="mt-4 border-t border-emerald-200 pt-4 text-sm font-medium leading-6">
             The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. the state motor-vehicle agency or an ID verification service).
@@ -104,7 +112,7 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
         )}
         {form.issuingState === "TX" && (
           <p className="mt-4 border-t border-amber-200 pt-4 text-sm font-medium leading-6">
-            Coverage: Low — printed-field checks only. The star, director, and expiry rules add confidence but no barcode was read, so coverage stays Low for Texas.
+            Texas note: the star, director, and expiry rules add printed-field confidence but coverage stays Low until a barcode is provided.
           </p>
         )}
 
@@ -173,6 +181,10 @@ export default function App() {
     setForm((current) => ({ ...current, [field]: value }));
   };
 
+  const updateBarcode = (value: string): void => {
+    setForm((current) => ({ ...current, barcodeText: value }));
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setIsSubmitting(true);
@@ -204,7 +216,7 @@ export default function App() {
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-700 text-xl font-bold text-white">ID</div>
             <div>
               <h1 className="text-xl font-bold tracking-tight">ID Consistency Checker</h1>
-              <p className="text-sm text-slate-500">Driver's license front and back screening aid (IL, GA, TX)</p>
+              <p className="text-sm text-slate-500">Driver's license front and back screening aid (all 50 states + DC)</p>
             </div>
           </div>
           <div className="hidden items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 sm:flex">
@@ -247,12 +259,13 @@ export default function App() {
                   <select
                     id="issuingState"
                     value={form.issuingState}
-                    onChange={(event) => { setForm((current) => ({ ...current, issuingState: event.target.value as ValidationForm["issuingState"] })); setResult(null); setSubmitted(false); setError(null); }}
+                    onChange={(event) => { setForm((current) => ({ ...current, issuingState: event.target.value as UsState })); setResult(null); setSubmitted(false); setError(null); }}
                     className={textInputClass}
+                    required
                   >
-                    <option value="IL">Illinois (IL)</option>
-                    <option value="GA">Georgia (GA)</option>
-                    <option value="TX">Texas (TX)</option>
+                    {(Object.keys(stateNames) as UsState[]).map((code) => (
+                      <option key={code} value={code}>{stateNames[code]} ({code})</option>
+                    ))}
                   </select>
                   {form.issuingState === "TX" && (
                     <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
@@ -308,6 +321,19 @@ export default function App() {
                 <TextField id="licenseClass" label="License class" value={form.licenseClass} onChange={(event) => updateText("licenseClass", event.target.value.toUpperCase())} placeholder="D" required={frontActive} disabled={!frontActive} />
                 <TextField id="frontEndorsements" label="Front endorsements" value={form.frontEndorsements} onChange={(event) => updateText("frontEndorsements", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
                 <TextField id="frontRestrictions" label="Front restrictions" value={form.frontRestrictions} onChange={(event) => updateText("frontRestrictions", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
+                <div className="sm:col-span-2">
+                  <label className={labelClass} htmlFor="barcodeText">Barcode text (optional)</label>
+                  <textarea
+                    id="barcodeText"
+                    value={form.barcodeText}
+                    onChange={(event) => updateBarcode(event.target.value)}
+                    className={`${textInputClass} font-mono min-h-20`}
+                    placeholder="Paste the text decoded from the PDF417 barcode"
+                    autoComplete="off"
+                    disabled={!frontActive}
+                  />
+                  <p className="mt-1 text-xs text-slate-500">If provided, the issuer number is compared against the selected state. Pasting a barcode raises coverage to High when it matches.</p>
+                </div>
               </div>
               <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-start gap-3">
