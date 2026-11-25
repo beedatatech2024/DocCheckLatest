@@ -171,6 +171,7 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const draftRectRef = useRef<Rect | null>(null);
   const selectionsRef = useRef<Selection[]>([]);
   const [hasImage, setHasImage] = useState(false);
   const [isLoadingImage, setIsLoadingImage] = useState(false);
@@ -242,6 +243,7 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
     const context = target?.getContext("2d");
     if (!target || !context) return;
     context.clearRect(0, 0, target.width, target.height);
+    if (imageSource) context.drawImage(imageSource, 0, 0);
     for (const selection of selectionsRef.current) {
       context.strokeStyle = selection.kind === "portrait" ? "#1d4ed8" : "#0f766e";
       context.lineWidth = Math.max(2, target.width / 400);
@@ -264,31 +266,30 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
     const start = dragStartRef.current;
     if (!start) return;
     const point = pointFromEvent(event);
-    setDraftRect({
+    const nextRect: Rect = {
       x: Math.min(start.x, point.x),
       y: Math.min(start.y, point.y),
       width: Math.abs(point.x - start.x),
       height: Math.abs(point.y - start.y),
-    });
-    drawOverlay({
-      x: Math.min(start.x, point.x),
-      y: Math.min(start.y, point.y),
-      width: Math.abs(point.x - start.x),
-      height: Math.abs(point.y - start.y),
-    });
+    };
+    draftRectRef.current = nextRect;
+    setDraftRect(nextRect);
+    drawOverlay(nextRect);
   };
 
   const handleMouseUp = (): void => {
     const start = dragStartRef.current;
+    const completedRect = draftRectRef.current;
     dragStartRef.current = null;
-    if (!start || !draftRect || draftRect.width < 4 || draftRect.height < 4) {
+    draftRectRef.current = null;
+    if (!start || !completedRect || completedRect.width < 4 || completedRect.height < 4) {
       setDraftRect(null);
       drawOverlay(null);
       return;
     }
     const target = canvasRef.current;
     if (!target) return;
-    const pixels = getImageDataForRect(target, draftRect);
+    const pixels = getImageDataForRect(target, completedRect);
     if (!pixels) {
       setDraftRect(null);
       drawOverlay(null);
@@ -302,7 +303,7 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
       return;
     }
     const kind = nextKind;
-    const updated = [...selectionsRef.current.filter((selection) => selection.kind !== kind), { kind, rect: draftRect, stats }];
+    const updated = [...selectionsRef.current.filter((selection) => selection.kind !== kind), { kind, rect: completedRect, stats }];
     selectionsRef.current = updated;
     setSelections(updated);
     setDraftRect(null);
@@ -367,13 +368,18 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           />
-          <p className="text-xs leading-5 text-slate-500">
-            {nextKind === "portrait"
-              ? "Drag a rectangle over the main portrait photo."
-              : selections.some((selection) => selection.kind === "ghost")
-                ? "Both areas selected. Drag again to replace a selection, or clear to start over."
-                : "Optional: drag a rectangle over the small ghost portrait, or clear to redo."}
-          </p>
+          <div className="flex items-center justify-between gap-3 text-xs leading-5">
+            <p className="text-slate-500">
+              {nextKind === "portrait"
+                ? "Drag a rectangle over the main portrait photo."
+                : selections.some((selection) => selection.kind === "ghost")
+                  ? "Both areas selected. Drag again to replace a selection, or clear to start over."
+                  : "Optional: drag a rectangle over the small ghost portrait, or clear to redo."}
+            </p>
+            <span className={selections.some((selection) => selection.kind === "portrait") ? "shrink-0 font-semibold text-emerald-700" : "shrink-0 font-semibold text-slate-500"}>
+              {selections.some((selection) => selection.kind === "portrait") ? "Portrait selected" : "Portrait not selected"}
+            </span>
+          </div>
           {selections.length > 0 && (
             <div className="grid gap-2 text-xs sm:grid-cols-2">
               {selections.map((selection) => (
