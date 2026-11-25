@@ -17,13 +17,6 @@ export const validationConfig = {
     C: "Any single vehicle with a GVWR of 16001 through 26000 pounds",
     M: "Motorcycle",
   },
-  photoColor: {
-    warmFractionPass: 0.6,
-    rMinusBPass: 20,
-    warmFractionFail: 0.15,
-    rMinusBFail: -20,
-    ghostWarmFractionTolerance: 0.3,
-  },
 } as const;
 
 const requiredText = z.string().trim().min(1).max(120);
@@ -33,20 +26,6 @@ const optionalShortText = z.string().trim().max(40).optional().default("");
 const baseInputSchema = z.object({
   issuingState: z.enum(["IL", "GA", "TX"]).default("IL"),
   verificationScope: z.enum(["front", "back", "both"]).default("both"),
-  portraitStats: z.object({
-    meanR: z.number().finite().min(0).max(255),
-    meanG: z.number().finite().min(0).max(255),
-    meanB: z.number().finite().min(0).max(255),
-    warmFraction: z.number().finite().min(0).max(1),
-    rMinusB: z.number().finite().min(-255).max(255),
-  }).optional(),
-  ghostStats: z.object({
-    meanR: z.number().finite().min(0).max(255),
-    meanG: z.number().finite().min(0).max(255),
-    meanB: z.number().finite().min(0).max(255),
-    warmFraction: z.number().finite().min(0).max(1),
-    rMinusB: z.number().finite().min(-255).max(255),
-  }).optional(),
   lastName: optionalText,
   firstName: optionalText,
   licenseNumber: optionalShortText,
@@ -101,7 +80,7 @@ export type ValidationInput = z.infer<typeof baseInputSchema>;
 export type VerificationScope = "front" | "back" | "both";
 export type Coverage = "low" | "medium";
 export type CheckResult = "pass" | "fail" | "skipped";
-export type CheckGroup = "front" | "front_back" | "barcode" | "photo";
+export type CheckGroup = "front" | "front_back" | "barcode";
 
 export interface ValidationCheck {
   id: string;
@@ -595,49 +574,12 @@ export function validateInput(input: ValidationInput, now: Date = new Date()): V
     if (stateRule?.compareRealId) addIndicatorCheck(barcodeChecks, fields, "DDA", "barcode_real_id", "Barcode REAL ID marker", input.realId);
   }
   checks.push(...barcodeChecks);
-  checks.push(...buildPhotoChecks(input));
 
   const scopedChecks = input.verificationScope === "front"
-    ? checks.filter((check) => check.group === "front" || check.group === "photo" || check.group === "barcode")
+    ? checks.filter((check) => check.group === "front" || check.group === "barcode")
     : checks;
   const coverage: Coverage | undefined = stateRule
     ? hasBarcodeText ? "medium" : "low"
     : undefined;
   return responseForChecks(scopedChecks, coverage);
-}
-
-function buildPhotoChecks(input: ValidationInput): ValidationCheck[] {
-  const photoChecks: ValidationCheck[] = [];
-  const thresholds = validationConfig.photoColor;
-  if (!input.portraitStats) {
-    photoChecks.push(makeCheck("photo", "portrait_color", "Portrait color", "skipped", "No portrait photo was selected, so the color screen was not run."));
-    return photoChecks;
-  }
-
-  const stats = input.portraitStats;
-  const warmPass = stats.warmFraction >= thresholds.warmFractionPass && stats.rMinusB >= thresholds.rMinusBPass;
-  const coolFail = stats.warmFraction < thresholds.warmFractionFail && stats.rMinusB <= thresholds.rMinusBFail;
-  if (warmPass) {
-    photoChecks.push(makeCheck("photo", "portrait_color", "Portrait color", "pass", `The portrait colors read like a normal photo (warm fraction ${stats.warmFraction.toFixed(2)}, red minus blue ${stats.rMinusB.toFixed(1)}).`));
-  } else if (coolFail) {
-    photoChecks.push(makeCheck("photo", "portrait_color", "Portrait color", "fail", `Portrait has a strong cyan/teal cast inconsistent with a normal skin-tone photo (warm fraction ${stats.warmFraction.toFixed(2)}, red minus blue ${stats.rMinusB.toFixed(1)}).`));
-  } else {
-    photoChecks.push(makeCheck("photo", "portrait_color", "Portrait color", "skipped", `Portrait color is unusual; check the physical card (warm fraction ${stats.warmFraction.toFixed(2)}, red minus blue ${stats.rMinusB.toFixed(1)}).`));
-  }
-
-  if (!input.ghostStats) {
-    photoChecks.push(makeCheck("photo", "ghost_portrait_color", "Ghost portrait color", "skipped", "No ghost portrait was selected, so the comparison was not run."));
-    return photoChecks;
-  }
-  const ghostDelta = Math.abs(stats.warmFraction - input.ghostStats.warmFraction);
-  photoChecks.push(makeCheck(
-    "photo",
-    "ghost_portrait_color",
-    "Ghost portrait color",
-    ghostDelta <= thresholds.ghostWarmFractionTolerance ? "pass" : "skipped",
-    ghostDelta <= thresholds.ghostWarmFractionTolerance
-      ? `The ghost portrait's warm fraction is within ${thresholds.ghostWarmFractionTolerance.toFixed(1)} of the main portrait (difference ${ghostDelta.toFixed(2)}).`
-      : `Portrait color is unusual; check the physical card (ghost warm fraction differs by ${ghostDelta.toFixed(2)}).`,
-  ));
-  return photoChecks;
 }

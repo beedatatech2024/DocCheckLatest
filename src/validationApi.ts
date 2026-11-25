@@ -1,6 +1,6 @@
 export type CheckResult = "pass" | "fail" | "skipped";
 export type ValidationStatus = "passed" | "failed" | "review";
-export type CheckGroup = "front" | "front_back" | "barcode" | "photo";
+export type CheckGroup = "front" | "front_back" | "barcode";
 
 export interface ValidationCheck {
   id: string;
@@ -59,15 +59,11 @@ function isValidationResponse(value: unknown): value is ValidationResponse {
       && typeof item.name === "string"
       && typeof item.detail === "string"
       && (["pass", "fail", "skipped"] as unknown[]).includes(item.result)
-      && (["front", "front_back", "barcode", "photo"] as unknown[]).includes(item.group);
+      && (["front", "front_back", "barcode"] as unknown[]).includes(item.group);
   });
 }
 
-export async function validateId(
-  form: ValidationForm,
-  portraitStats?: { meanR: number; meanG: number; meanB: number; warmFraction: number; rMinusB: number } | null,
-  ghostStats?: { meanR: number; meanG: number; meanB: number; warmFraction: number; rMinusB: number } | null,
-): Promise<ValidationResponse> {
+export async function validateId(form: ValidationForm): Promise<ValidationResponse> {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) throw new Error("The validation service is not configured.");
@@ -79,11 +75,7 @@ export async function validateId(
       Apikey: anonKey,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      ...form,
-      portraitStats: portraitStats ?? undefined,
-      ghostStats: ghostStats ?? undefined,
-    }),
+    body: JSON.stringify(form),
   });
 
   const body: unknown = await response.json().catch(() => null);
