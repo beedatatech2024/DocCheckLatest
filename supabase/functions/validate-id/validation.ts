@@ -1,7 +1,6 @@
 import { z } from "npm:zod@3.25.76";
 import { checkLicenseNumber, expectedNameCode, LICENSE_RE } from "./ilLicense.ts";
 import { getStateRule, type StateRule, type SupportedState } from "./stateRules/index.ts";
-import { stateForIin } from "./stateRules/iin.ts";
 import { texasDirectorCheck, texasDdLengthCheck, texasExpiryCheck, texasPhotoCheck, texasStarCheck } from "./stateRules/TX.ts";
 
 const stateCodes: [SupportedState, ...SupportedState[]] = [
@@ -36,7 +35,6 @@ const optionalShortText = z.string().trim().max(40).optional().default("");
 const baseInputSchema = z.object({
   issuingState: z.enum(stateCodes).default("IL"),
   verificationScope: z.enum(["front", "back", "both"]).default("both"),
-  barcodeText: z.string().trim().max(4000).optional().default(""),
   lastName: optionalText,
   firstName: optionalText,
   licenseNumber: optionalShortText,
@@ -105,7 +103,6 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: "passed" | "failed" | "review";
   checks: ValidationCheck[];
-  coverage: "high" | "medium" | "low";
 }
 
 function normalizeLetters(value: string): string {
@@ -175,31 +172,7 @@ function responseForChecks(checks: ValidationCheck[]): ValidationResponse {
     : checks.some((check) => check.result === "skipped" || check.result === "review")
       ? "review"
       : "passed";
-  const barcode = checks.find((check) => check.id === "barcode_iin");
-  const coverage = !barcode || barcode.result === "skipped"
-    ? "low"
-    : barcode.result === "pass"
-      ? "high"
-      : "medium";
-  return { status, checks, coverage };
-}
-
-// The AAMVA barcode compliance header carries the issuer's ISO IIN as its first
-// six digits. Compare it with the state the user selected on the form.
-function barcodeIinCheck(input: ValidationInput): ValidationCheck | null {
-  const raw = input.barcodeText.trim();
-  if (!raw) return null;
-  const match = /636\d{3}/.exec(raw.slice(0, 80));
-  if (!match) {
-    return makeCheck("front", "barcode_iin", "Barcode issuer", "skipped", "No AAMVA issuer number was found in the pasted barcode text.");
-  }
-  const barcodeState = stateForIin(match[0]);
-  if (!barcodeState) {
-    return makeCheck("front", "barcode_iin", "Barcode issuer", "skipped", `The issuer number ${match[0]} is not in the configured AAMVA table.`);
-  }
-  return barcodeState === input.issuingState
-    ? makeCheck("front", "barcode_iin", "Barcode issuer", "pass", `The barcode issuer (${barcodeState}) matches the selected state.`)
-    : makeCheck("front", "barcode_iin", "Barcode issuer", "fail", "Barcode issuer does not match selected state.");
+  return { status, checks };
 }
 
 function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse {
@@ -238,9 +211,6 @@ function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse
   const today = new Date(`${formatIsoDate(now)}T00:00:00.000Z`);
   const revDateIsPast = Boolean(revDate && revDate < today);
   checks.push(makeCheck("front_back", "revision_date", "Revision date", revDateIsPast ? "pass" : stateRule ? "skipped" : "fail", revDateIsPast ? "The revision date is valid and in the past." : stateRule ? "No revision-date rule is configured for this state." : "The revision date must be a valid date in the past."));
-
-  const barcode = barcodeIinCheck(input);
-  if (barcode) checks.push(barcode);
 
   return responseForChecks(checks);
 }
@@ -479,11 +449,8 @@ export function validateInput(input: ValidationInput, now: Date = new Date()): V
     revDateIsPast ? "The revision date is valid and in the past." : "The revision date must be a valid date in the past.",
   ));
 
-  const barcode = barcodeIinCheck(input);
-  if (barcode) checks.push(barcode);
-
   const scopedChecks = input.verificationScope === "front"
-    ? checks.filter((check) => check.group === "front" || check.id === "barcode_iin")
+    ? checks.filter((check) => check.group === "front")
     : checks;
   return responseForChecks(scopedChecks);
 }

@@ -178,36 +178,6 @@ Deno.test("Texas DD length stays skipped while unconfigured", () => {
   if (!outcome.detail.includes("confirm on real cards first")) throw new Error("Expected DD-length skip reason");
 });
 
-Deno.test("no barcode means low coverage", () => {
-  const result = validateInput(txCase, new Date("2024-01-01T00:00:00.000Z"));
-  if (result.coverage !== "low") throw new Error(`Expected low coverage, got ${result.coverage}`);
-});
-
-Deno.test("matching barcode issuer gives high coverage", () => {
-  const input = { ...txCase, barcodeText: "@\n\u001e\rANSI 636015020001DL00410290ZV03200028DLDAQT64235789" };
-  const result = validateInput(input, new Date("2024-01-01T00:00:00.000Z"));
-  if (checkResultFor(input, "barcode_iin").result !== "pass") throw new Error("TX IIN 636015 should pass for Texas");
-  if (result.coverage !== "high") throw new Error(`Expected high coverage, got ${result.coverage}`);
-});
-
-Deno.test("barcode issuer from another state fails with exact message", () => {
-  const input = { ...txCase, barcodeText: "@\n\u001e\rANSI 636055020001DL00410290ZV03200028DLDAQT64235789" };
-  const outcome = checkResultFor(input, "barcode_iin");
-  if (outcome.result !== "fail") throw new Error("GA IIN 636055 should fail for Texas");
-  if (outcome.detail !== "Barcode issuer does not match selected state.") throw new Error(`Unexpected detail: ${outcome.detail}`);
-  const result = validateInput(input, new Date("2024-01-01T00:00:00.000Z"));
-  if (result.status !== "failed") throw new Error(`Expected failed, got ${result.status}`);
-  if (result.coverage !== "medium") throw new Error(`Expected medium coverage, got ${result.coverage}`);
-});
-
-Deno.test("unknown IIN is skipped and keeps coverage low", () => {
-  const input = { ...txCase, barcodeText: "@\n\u001e\rANSI 636999020001DL00410290DLDAQT64235789" };
-  const outcome = checkResultFor(input, "barcode_iin");
-  if (outcome.result !== "skipped") throw new Error("Unknown IIN should be skipped");
-  const result = validateInput(input, new Date("2024-01-01T00:00:00.000Z"));
-  if (result.coverage !== "low") throw new Error(`Expected low coverage, got ${result.coverage}`);
-});
-
 Deno.test("non-IL jurisdictions use a permissive format and review mismatches", () => {
   const input: ValidationInput = { ...txCase, issuingState: "CA", licenseNumber: "X", backLicenseNumber: "X", documentDiscriminator: "", secretaryOfState: "" };
   if (checkResultFor(input, "license_format").result !== "skipped") throw new Error("CA format mismatch should review");

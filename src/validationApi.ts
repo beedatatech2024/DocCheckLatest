@@ -1,7 +1,6 @@
 export type CheckResult = "pass" | "fail" | "skipped" | "review";
 export type ValidationStatus = "passed" | "failed" | "review";
 export type CheckGroup = "front" | "front_back";
-export type Coverage = "high" | "medium" | "low";
 
 export type UsState =
   | "AL" | "AK" | "AZ" | "AR" | "CA" | "CO" | "CT" | "DE" | "DC" | "FL"
@@ -37,13 +36,11 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: ValidationStatus;
   checks: ValidationCheck[];
-  coverage: Coverage;
 }
 
 export interface ValidationForm {
   issuingState: UsState;
   verificationScope: "front" | "back" | "both";
-  barcodeText: string;
   lastName: string;
   firstName: string;
   licenseNumber: string;
@@ -73,10 +70,9 @@ export interface ValidationForm {
 
 function isValidationResponse(value: unknown): value is ValidationResponse {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as { status?: unknown; checks?: unknown; coverage?: unknown };
+  const candidate = value as { status?: unknown; checks?: unknown };
   if (!( ["passed", "failed", "review"] as unknown[]).includes(candidate.status)) return false;
   if (!Array.isArray(candidate.checks)) return false;
-  if (!( ["high", "medium", "low"] as unknown[]).includes(candidate.coverage)) return false;
   return candidate.checks.every((check: unknown) => {
     if (!check || typeof check !== "object") return false;
     const item = check as Record<string, unknown>;
