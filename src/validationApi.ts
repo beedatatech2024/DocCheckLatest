@@ -55,7 +55,7 @@ function isValidationResponse(value: unknown): value is ValidationResponse {
       && typeof item.name === "string"
       && typeof item.detail === "string"
       && (["pass", "fail", "skipped"] as unknown[]).includes(item.result)
-      && (["front", "front_back", "barcode"] as unknown[]).includes(item.group);
+      && (["front", "front_back", "barcode", "photo"] as unknown[]).includes(item.group);
   });
 }
 

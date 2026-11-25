@@ -173,6 +173,9 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const selectionsRef = useRef<Selection[]>([]);
   const [hasImage, setHasImage] = useState(false);
+  const [isLoadingImage, setIsLoadingImage] = useState(false);
+  const [imageName, setImageName] = useState<string | null>(null);
+  const [imageSource, setImageSource] = useState<HTMLCanvasElement | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [selections, setSelections] = useState<Selection[]>([]);
   const [draftRect, setDraftRect] = useState<Rect | null>(null);
@@ -191,24 +194,36 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
     };
   }, [disabled]);
 
+  useEffect(() => {
+    if (!imageSource || !hasImage) return;
+    const target = canvasRef.current;
+    const context = target?.getContext("2d");
+    if (!target || !context) return;
+    target.width = imageSource.width;
+    target.height = imageSource.height;
+    context.drawImage(imageSource, 0, 0);
+  }, [imageSource, hasImage]);
+
   const handleFile = async (file: File): Promise<void> => {
     setPhotoError(null);
+    setIsLoadingImage(true);
+    setHasImage(false);
     try {
       const canvas = await fileToCanvas(file);
-      const target = canvasRef.current;
-      if (!target) return;
-      target.width = canvas.width;
-      target.height = canvas.height;
-      target.getContext("2d")?.drawImage(canvas, 0, 0);
       selectionsRef.current = [];
       setSelections([]);
       setDraftRect(null);
       setNextKind("portrait");
+      setImageSource(canvas);
+      setImageName(file.name);
       setHasImage(true);
       publish([]);
     } catch (cause) {
-      setHasImage(false);
+      setImageSource(null);
+      setImageName(null);
       setPhotoError(cause instanceof Error ? cause.message : "That file could not be read.");
+    } finally {
+      setIsLoadingImage(false);
     }
   };
 
@@ -302,6 +317,9 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
     setSelections([]);
     setDraftRect(null);
     setNextKind("portrait");
+    setHasImage(false);
+    setImageSource(null);
+    setImageName(null);
     setPhotoError(null);
     publish([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -328,15 +346,19 @@ function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | 
       {!hasImage ? (
         <button
           type="button"
-          disabled={disabled}
+          disabled={disabled || isLoadingImage}
           onClick={() => fileInputRef.current?.click()}
           className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-sm font-medium text-slate-600 transition hover:border-blue-400 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <span className="text-2xl" aria-hidden>🖼</span>
-          Choose an image of the front of the card (PNG, JPG, or PDF)
+          <span className="text-2xl" aria-hidden>{isLoadingImage ? "…" : "▣"}</span>
+          {isLoadingImage ? "Loading image on this device…" : "Choose an image of the front of the card (PNG, JPG, or PDF)"}
         </button>
       ) : (
         <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
+            <span className="min-w-0 truncate font-medium text-emerald-900">Image loaded: {imageName}</span>
+            <span className="shrink-0 font-semibold text-emerald-700">Ready to select</span>
+          </div>
           <canvas
             ref={canvasRef}
             className={`w-full cursor-crosshair rounded-lg border border-slate-200 ${nextKind === "ghost" && selections.length > 0 ? "" : ""}`}
