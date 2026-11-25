@@ -1,6 +1,7 @@
 import { validateInput, type ValidationInput } from "./validation.ts";
 
 const consistentCase: ValidationInput = {
+  issuingState: "IL",
   verificationScope: "both",
   portraitStats: { meanR: 205, meanG: 150, meanB: 120, warmFraction: 1, rMinusB: 85 },
   lastName: "SIDDU MAGADI",
@@ -16,6 +17,7 @@ const consistentCase: ValidationInput = {
   frontEndorsements: "NONE",
   frontRestrictions: "NONE",
   limitedTerm: false,
+  realId: false,
   heightInches: "68",
   weightPounds: "170",
   backLicenseNumber: "S35210092688",
@@ -105,4 +107,76 @@ Deno.test("each consistency check identifies the incorrect sample", () => {
   if (checkResult(inconsistentCase, "license_format") !== "pass") throw new Error("format should pass");
   if (checkResult(inconsistentCase, "date_logic") !== "pass") throw new Error("date logic should pass");
   if (checkResult(inconsistentCase, "basic_plausibility") !== "pass") throw new Error("basic plausibility should pass");
+});
+
+const gaCase: ValidationInput = {
+  ...consistentCase,
+  issuingState: "GA",
+  licenseNumber: "123456789",
+  documentDiscriminator: "",
+  secretaryOfState: "",
+  backLicenseNumber: "123456789",
+  backFormSeriesCode: "GASORL01",
+  backClassDescription: "Class C",
+  barcodeText: "ANSI 636055\nDAQ123456789\nDBB03261992\nDCSSIDDU MAGADI\nDACVENKATA\nDBA03262024\nDBD04012020\nDCAD\nDAJGA\nDDDN\nDDAF",
+};
+
+const txCase: ValidationInput = {
+  ...gaCase,
+  issuingState: "TX",
+  licenseNumber: "12345678",
+  backLicenseNumber: "12345678",
+  barcodeText: "ANSI 636015\nDAQ12345678\nDBB03261992\nDCSSIDDU MAGADI\nDACVENKATA\nDBA03262024\nDBD04012020\nDCAD\nDAJTX",
+};
+
+Deno.test("georgia valid case passes format and skips number rules", () => {
+  const result = validateInput(gaCase, new Date("2024-01-01T00:00:00.000Z"));
+  if (checkResult(gaCase, "license_format") !== "pass") throw new Error("GA format should pass");
+  if (checkResult(gaCase, "number_rules") !== "skipped") throw new Error("GA number rules should be skipped");
+  if (checkResult(gaCase, "barcode_iin") !== "pass") throw new Error("GA IIN should pass");
+  if (checkResult(gaCase, "barcode_limited_term") !== "pass") throw new Error("GA DDD should pass");
+  if (checkResult(gaCase, "barcode_real_id") !== "pass") throw new Error("GA DDA should pass");
+  if (result.coverage !== "medium") throw new Error(`Expected medium coverage, got ${result.coverage}`);
+  if (result.status !== "review") throw new Error(`Expected review (number rules skipped), got ${result.status}`);
+});
+
+Deno.test("georgia wrong digit count reviews instead of failing", () => {
+  const result = validateInput({ ...gaCase, licenseNumber: "12345", backLicenseNumber: "12345" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (checkResult({ ...gaCase, licenseNumber: "12345", backLicenseNumber: "12345" }, "license_format") !== "skipped") throw new Error("GA format mismatch should review");
+  if (result.status !== "review") throw new Error(`Expected review, got ${result.status}`);
+});
+
+Deno.test("georgia unreadable barcode reviews with the encrypted-barcode reason", () => {
+  const result = validateInput({ ...gaCase, barcodeText: "@\u0001garbled \u0002 data\u0003" }, new Date("2024-01-01T00:00:00.000Z"));
+  const format = result.checks.find((check) => check.id === "barcode_format");
+  if (format?.result !== "skipped") throw new Error(`Expected review, got ${format?.result}`);
+  if (!format.detail.includes("encrypted barcode")) throw new Error("Expected the Georgia encrypted-barcode reason");
+});
+
+Deno.test("missing barcode reviews with low coverage for GA and TX", () => {
+  const ga = validateInput({ ...gaCase, barcodeText: "" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (ga.status !== "review") throw new Error(`Expected GA review, got ${ga.status}`);
+  if (ga.coverage !== "low") throw new Error(`Expected GA low coverage, got ${ga.coverage}`);
+  const tx = validateInput({ ...txCase, barcodeText: "" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (tx.status !== "review") throw new Error(`Expected TX review, got ${tx.status}`);
+  if (tx.coverage !== "low") throw new Error(`Expected TX low coverage, got ${tx.coverage}`);
+});
+
+Deno.test("texas valid case passes with medium coverage", () => {
+  const result = validateInput(txCase, new Date("2024-01-01T00:00:00.000Z"));
+  if (checkResult(txCase, "license_format") !== "pass") throw new Error("TX format should pass");
+  if (checkResult(txCase, "number_rules") !== "skipped") throw new Error("TX number rules should be skipped");
+  if (checkResult(txCase, "barcode_iin") !== "pass") throw new Error("TX IIN should pass");
+  if (result.coverage !== "medium") throw new Error(`Expected medium coverage, got ${result.coverage}`);
+});
+
+Deno.test("texas wrong digit count fails", () => {
+  if (checkResult({ ...txCase, licenseNumber: "123456789", backLicenseNumber: "123456789" }, "license_format") !== "fail") throw new Error("TX format mismatch should fail");
+});
+
+Deno.test("iin mismatch with the selected state fails", () => {
+  const gaWrongIin = { ...gaCase, barcodeText: gaCase.barcodeText.replace("636055", "636099") };
+  if (checkResult(gaWrongIin, "barcode_iin") !== "fail") throw new Error("GA IIN mismatch should fail");
+  const txWrongIin = { ...txCase, barcodeText: txCase.barcodeText.replace("636015", "636099") };
+  if (checkResult(txWrongIin, "barcode_iin") !== "fail") throw new Error("TX IIN mismatch should fail");
 });

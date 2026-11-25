@@ -3,6 +3,7 @@ import { validateId, type CheckGroup, type CheckResult, type ValidationForm, typ
 import { computePhotoStats, fileToCanvas, getImageDataForRect, type PhotoStats } from "./photoColor";
 
 const initialForm: ValidationForm = {
+  issuingState: "IL",
   verificationScope: "both",
   lastName: "",
   firstName: "",
@@ -17,6 +18,7 @@ const initialForm: ValidationForm = {
   frontEndorsements: "",
   frontRestrictions: "",
   limitedTerm: false,
+  realId: false,
   heightInches: "",
   weightPounds: "",
   backLicenseNumber: "",
@@ -31,7 +33,7 @@ const initialForm: ValidationForm = {
 
 const textInputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-sm font-medium text-slate-800";
-type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "barcodeText">;
+type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "issuingState" | "barcodeText" | "verificationScope">;
 
 interface TextFieldProps {
   id: string;
@@ -99,13 +101,19 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
         </div>
         {result.status === "passed" && (
           <p className="mt-4 border-t border-emerald-200 pt-4 text-sm font-medium leading-6">
-            The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. Illinois Secretary of State or an ID verification service).
+            The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. the state motor-vehicle agency or an ID verification service).
           </p>
         )}
         {result.checks.some((check) => check.group === "photo") && (
           <p className="mt-4 border-t border-emerald-200 pt-4 text-sm leading-6">Color checks are a screening signal. They cannot prove a card is genuine.</p>
         )}
       </div>
+
+      {result.coverage && (
+        <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+          <span className="font-semibold text-slate-800">Coverage:</span> {result.coverage === "medium" ? "Medium — barcode checks ran alongside the printed-field checks." : "Low — barcode checks did not run, so only the printed fields were screened."}
+        </p>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-base font-semibold text-slate-900">Submitted values</h2>
@@ -451,7 +459,7 @@ export default function App() {
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-700 text-xl font-bold text-white">ID</div>
             <div>
               <h1 className="text-xl font-bold tracking-tight">ID Consistency Checker</h1>
-              <p className="text-sm text-slate-500">Illinois driver's license front and back screening aid</p>
+              <p className="text-sm text-slate-500">Driver's license front and back screening aid (IL, GA, TX)</p>
             </div>
           </div>
           <div className="hidden items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600 sm:flex">
@@ -489,12 +497,30 @@ export default function App() {
                 <p className="mt-1 text-sm text-slate-500">{frontActive ? "Enter the values printed on the front." : "Not used in back-only mode."}</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className={labelClass} htmlFor="issuingState">Issuing state</label>
+                  <select
+                    id="issuingState"
+                    value={form.issuingState}
+                    onChange={(event) => { setForm((current) => ({ ...current, issuingState: event.target.value as ValidationForm["issuingState"] })); setResult(null); setSubmitted(false); setError(null); }}
+                    className={textInputClass}
+                  >
+                    <option value="IL">Illinois (IL)</option>
+                    <option value="GA">Georgia (GA)</option>
+                    <option value="TX">Texas (TX)</option>
+                  </select>
+                  {form.issuingState === "TX" && (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                      Texas began issuing redesigned cards on August 18, 2025. Layouts may differ (e.g. vertical cards for under 21). Field labels on the front may not match older cards.
+                    </p>
+                  )}
+                </div>
                 <TextField id="lastName" label="Last name" value={submitted ? form.lastName : form.lastName} onChange={(event) => updateText("lastName", event.target.value)} required={frontActive} disabled={!frontActive} helper="Line 1 on the card" />
                 <TextField id="firstName" label="First name" value={form.firstName} onChange={(event) => updateText("firstName", event.target.value)} required={frontActive} disabled={!frontActive} helper="Line 2 on the card" />
                 <div className="sm:col-span-2">
                   <label className={labelClass} htmlFor="licenseNumber">License number {frontActive && <span className="text-red-600"> *</span>}</label>
-                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskLicenseNumber(form.licenseNumber)}</div> : <input id="licenseNumber" value={form.licenseNumber} onChange={(event) => updateText("licenseNumber", event.target.value.toUpperCase())} className={`${textInputClass} font-mono`} placeholder="A123-4567-8901" autoComplete="off" required={frontActive} disabled={!frontActive} />}
-                  <p className="mt-1 text-xs text-slate-500">Format: one letter, then 3-4-4 digits</p>
+                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskLicenseNumber(form.licenseNumber)}</div> : <input id="licenseNumber" value={form.licenseNumber} onChange={(event) => updateText("licenseNumber", event.target.value.toUpperCase())} className={`${textInputClass} font-mono`} placeholder={form.issuingState === "IL" ? "A123-4567-8901" : form.issuingState === "GA" ? "123456789" : "12345678"} autoComplete="off" required={frontActive} disabled={!frontActive} />}
+                  <p className="mt-1 text-xs text-slate-500">{form.issuingState === "IL" ? "Format: one letter, then 3-4-4 digits" : form.issuingState === "GA" ? "Format: 9 digits (older Georgia formats need manual review)" : "Format: 8 digits"}</p>
                 </div>
                 <div>
                   <label className={labelClass} htmlFor="dateOfBirth">Date of birth {frontActive && <span className="text-red-600"> *</span>}</label>
@@ -508,8 +534,12 @@ export default function App() {
                 </div>
                 <TextField id="issueDate" label="Issue date" type="date" value={form.issueDate} onChange={(event) => updateText("issueDate", event.target.value)} required={frontActive} disabled={!frontActive} />
                 <TextField id="expirationDate" label="Expiration date" type="date" value={form.expirationDate} onChange={(event) => updateText("expirationDate", event.target.value)} required={frontActive} disabled={!frontActive} />
-                <TextField id="documentDiscriminator" label="Document discriminator (DD)" value={form.documentDiscriminator} onChange={(event) => updateText("documentDiscriminator", event.target.value.toUpperCase())} required={frontActive} disabled={!frontActive} mono />
-                <TextField id="secretaryOfState" label="Secretary of State name" value={form.secretaryOfState} onChange={(event) => updateText("secretaryOfState", event.target.value)} placeholder="Jesse White" required={frontActive} disabled={!frontActive} />
+                {form.issuingState === "IL" && (
+                  <TextField id="documentDiscriminator" label="Document discriminator (DD)" value={form.documentDiscriminator} onChange={(event) => updateText("documentDiscriminator", event.target.value.toUpperCase())} required={frontActive} disabled={!frontActive} mono />
+                )}
+                {form.issuingState === "IL" && (
+                  <TextField id="secretaryOfState" label="Secretary of State name" value={form.secretaryOfState} onChange={(event) => updateText("secretaryOfState", event.target.value)} placeholder="Jesse White" required={frontActive} disabled={!frontActive} />
+                )}
                 <TextField id="licenseClass" label="License class" value={form.licenseClass} onChange={(event) => updateText("licenseClass", event.target.value.toUpperCase())} placeholder="D" required={frontActive} disabled={!frontActive} />
                 <TextField id="frontEndorsements" label="Front endorsements" value={form.frontEndorsements} onChange={(event) => updateText("frontEndorsements", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
                 <TextField id="frontRestrictions" label="Front restrictions" value={form.frontRestrictions} onChange={(event) => updateText("frontRestrictions", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
@@ -519,6 +549,12 @@ export default function App() {
                   <input id="limitedTerm" type="checkbox" checked={form.limitedTerm} onChange={(event) => setForm((current) => ({ ...current, limitedTerm: event.target.checked }))} className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600" />
                   <div><label htmlFor="limitedTerm" className="text-sm font-semibold text-slate-800">Limited Term card</label><p className="mt-1 text-xs leading-5 text-slate-500">This changes the birthday expiration warning.</p></div>
                 </div>
+                {form.issuingState === "GA" && (
+                  <div className="mt-4 flex items-start gap-3">
+                    <input id="realId" type="checkbox" checked={form.realId} onChange={(event) => setForm((current) => ({ ...current, realId: event.target.checked }))} className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600" />
+                    <div><label htmlFor="realId" className="text-sm font-semibold text-slate-800">REAL ID star (compliant card)</label><p className="mt-1 text-xs leading-5 text-slate-500">Tick this if the front shows the REAL ID star marking.</p></div>
+                  </div>
+                )}
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <TextField id="heightInches" label="Height in inches (optional)" value={form.heightInches} onChange={(event) => updateText("heightInches", event.target.value)} placeholder="68" />
                   <TextField id="weightPounds" label="Weight in pounds (optional)" value={form.weightPounds} onChange={(event) => updateText("weightPounds", event.target.value)} placeholder="170" />

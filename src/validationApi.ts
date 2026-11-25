@@ -14,9 +14,11 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: ValidationStatus;
   checks: ValidationCheck[];
+  coverage?: "low" | "medium";
 }
 
 export interface ValidationForm {
+  issuingState: "IL" | "GA" | "TX";
   verificationScope: "front" | "back" | "both";
   lastName: string;
   firstName: string;
@@ -31,6 +33,7 @@ export interface ValidationForm {
   frontEndorsements: string;
   frontRestrictions: string;
   limitedTerm: boolean;
+  realId: boolean;
   heightInches: string;
   weightPounds: string;
   backLicenseNumber: string;
@@ -45,9 +48,10 @@ export interface ValidationForm {
 
 function isValidationResponse(value: unknown): value is ValidationResponse {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as { status?: unknown; checks?: unknown };
+  const candidate = value as { status?: unknown; checks?: unknown; coverage?: unknown };
   if (!( ["passed", "failed", "review"] as unknown[]).includes(candidate.status)) return false;
   if (!Array.isArray(candidate.checks)) return false;
+  if (candidate.coverage !== undefined && !( ["low", "medium"] as unknown[]).includes(candidate.coverage)) return false;
   return candidate.checks.every((check: unknown) => {
     if (!check || typeof check !== "object") return false;
     const item = check as Record<string, unknown>;
