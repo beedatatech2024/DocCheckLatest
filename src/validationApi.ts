@@ -68,15 +68,21 @@ export async function validateId(form: ValidationForm): Promise<ValidationRespon
   const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) throw new Error("The validation service is not configured.");
 
-  const response = await fetch(`${supabaseUrl}/functions/v1/validate-id`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${anonKey}`,
-      Apikey: anonKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(form),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${supabaseUrl}/functions/v1/validate-id`, {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        Authorization: `Bearer ${anonKey}`,
+        Apikey: anonKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(form),
+    });
+  } catch {
+    throw new Error("The validation service could not be reached. Please refresh the page and try again.");
+  }
 
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {

@@ -4,20 +4,25 @@ import { inputSchema, validateInput } from "./validation.ts";
 const rateLimitWindowMs = 60_000;
 const rateLimit = 30;
 
-const corsHeaders: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
-};
+function getCorsHeaders(request: Request): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": request.headers.get("Origin") ?? "*",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+    "Access-Control-Allow-Credentials": "true",
+    "Vary": "Origin",
+  };
+}
 
 function jsonResponse(
+  request: Request,
   body: Record<string, unknown>,
   status = 200,
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...corsHeaders,
+      ...getCorsHeaders(request),
       "Content-Type": "application/json",
     },
   });
@@ -62,29 +67,25 @@ async function isRateLimited(request: Request): Promise<boolean> {
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 200, headers: corsHeaders });
+    return new Response(null, { status: 200, headers: getCorsHeaders(request) });
   }
 
   try {
-    const forwardedProtocol = request.headers.get("x-forwarded-proto");
-    if (forwardedProtocol && forwardedProtocol !== "https") {
-      return jsonResponse({ error: "Secure connections are required." }, 400);
-    }
     if (request.method !== "POST") {
-      return jsonResponse({ error: "Only POST requests are supported." }, 405);
+      return jsonResponse(request, { error: "Only POST requests are supported." }, 405);
     }
     if (await isRateLimited(request)) {
-      return jsonResponse({ error: "Too many requests. Please try again shortly." }, 429);
+      return jsonResponse(request, { error: "Too many requests. Please try again shortly." }, 429);
     }
 
     const body: unknown = await request.json();
     const parsed = inputSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonResponse({ error: "Please check the submitted fields." }, 400);
+      return jsonResponse(request, { error: "Please check the submitted fields." }, 400);
     }
 
-    return jsonResponse(validateInput(parsed.data));
+    return jsonResponse(request, validateInput(parsed.data));
   } catch {
-    return jsonResponse({ error: "Unable to process this validation request." }, 500);
+    return jsonResponse(request, { error: "Unable to process this validation request." }, 500);
   }
 });
