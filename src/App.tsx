@@ -1,5 +1,6 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { validateId, type CheckGroup, type CheckResult, type ValidationForm, type ValidationResponse } from "./validationApi";
+import { computePhotoStats, fileToCanvas, getImageDataForRect, type PhotoStats } from "./photoColor";
 
 const initialForm: ValidationForm = {
   verificationScope: "both",
@@ -76,6 +77,7 @@ const groupTitles: Record<CheckGroup, string> = {
   front: "Front checks",
   front_back: "Front vs. back checks",
   barcode: "Barcode checks",
+  photo: "Photo checks",
 };
 
 function ResultPanel({ result, form }: { result: ValidationResponse; form: ValidationForm }) {
@@ -99,6 +101,9 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
           <p className="mt-4 border-t border-emerald-200 pt-4 text-sm font-medium leading-6">
             The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. Illinois Secretary of State or an ID verification service).
           </p>
+        )}
+        {result.checks.some((check) => check.group === "photo") && (
+          <p className="mt-4 border-t border-emerald-200 pt-4 text-sm leading-6">Color checks are a screening signal. They cannot prove a card is genuine.</p>
         )}
       </div>
 
@@ -149,12 +154,233 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
   );
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface Selection {
+  kind: "portrait" | "ghost";
+  rect: Rect;
+  stats: PhotoStats;
+}
+
+function PhotoSection({ onStats, disabled }: { onStats: (portrait: PhotoStats | null, ghost: PhotoStats | null) => void; disabled: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const selectionsRef = useRef<Selection[]>([]);
+  const [hasImage, setHasImage] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [selections, setSelections] = useState<Selection[]>([]);
+  const [draftRect, setDraftRect] = useState<Rect | null>(null);
+  const [nextKind, setNextKind] = useState<"portrait" | "ghost">("portrait");
+
+  const publish = useCallback((updated: Selection[]) => {
+    const portrait = updated.find((selection) => selection.kind === "portrait")?.stats ?? null;
+    const ghost = updated.find((selection) => selection.kind === "ghost")?.stats ?? null;
+    onStats(portrait, ghost);
+  }, [onStats]);
+
+  useEffect(() => {
+    if (disabled) return;
+    return () => {
+      selectionsRef.current = [];
+    };
+  }, [disabled]);
+
+  const handleFile = async (file: File): Promise<void> => {
+    setPhotoError(null);
+    try {
+      const canvas = await fileToCanvas(file);
+      const target = canvasRef.current;
+      if (!target) return;
+      target.width = canvas.width;
+      target.height = canvas.height;
+      target.getContext("2d")?.drawImage(canvas, 0, 0);
+      selectionsRef.current = [];
+      setSelections([]);
+      setDraftRect(null);
+      setNextKind("portrait");
+      setHasImage(true);
+      publish([]);
+    } catch (cause) {
+      setHasImage(false);
+      setPhotoError(cause instanceof Error ? cause.message : "That file could not be read.");
+    }
+  };
+
+  const pointFromEvent = (event: ReactMouseEvent<HTMLCanvasElement>): { x: number; y: number } => {
+    const target = canvasRef.current;
+    if (!target) return { x: 0, y: 0 };
+    const bounds = target.getBoundingClientRect();
+    return {
+      x: Math.min(Math.max(((event.clientX - bounds.left) / bounds.width) * target.width, 0), target.width),
+      y: Math.min(Math.max(((event.clientY - bounds.top) / bounds.height) * target.height, 0), target.height),
+    };
+  };
+
+  const drawOverlay = (current: Rect | null): void => {
+    const target = canvasRef.current;
+    const context = target?.getContext("2d");
+    if (!target || !context) return;
+    context.clearRect(0, 0, target.width, target.height);
+    for (const selection of selectionsRef.current) {
+      context.strokeStyle = selection.kind === "portrait" ? "#1d4ed8" : "#0f766e";
+      context.lineWidth = Math.max(2, target.width / 400);
+      context.strokeRect(selection.rect.x, selection.rect.y, selection.rect.width, selection.rect.height);
+    }
+    if (current) {
+      context.strokeStyle = "#94a3b8";
+      context.setLineDash([6, 4]);
+      context.strokeRect(current.x, current.y, current.width, current.height);
+      context.setLineDash([]);
+    }
+  };
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLCanvasElement>): void => {
+    if (!hasImage || (nextKind === "ghost" && selectionsRef.current.length === 0)) return;
+    dragStartRef.current = pointFromEvent(event);
+  };
+
+  const handleMouseMove = (event: ReactMouseEvent<HTMLCanvasElement>): void => {
+    const start = dragStartRef.current;
+    if (!start) return;
+    const point = pointFromEvent(event);
+    setDraftRect({
+      x: Math.min(start.x, point.x),
+      y: Math.min(start.y, point.y),
+      width: Math.abs(point.x - start.x),
+      height: Math.abs(point.y - start.y),
+    });
+    drawOverlay({
+      x: Math.min(start.x, point.x),
+      y: Math.min(start.y, point.y),
+      width: Math.abs(point.x - start.x),
+      height: Math.abs(point.y - start.y),
+    });
+  };
+
+  const handleMouseUp = (): void => {
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!start || !draftRect || draftRect.width < 4 || draftRect.height < 4) {
+      setDraftRect(null);
+      drawOverlay(null);
+      return;
+    }
+    const target = canvasRef.current;
+    if (!target) return;
+    const pixels = getImageDataForRect(target, draftRect);
+    if (!pixels) {
+      setDraftRect(null);
+      drawOverlay(null);
+      return;
+    }
+    const stats = computePhotoStats(pixels);
+    if (!stats) {
+      setPhotoError("That area has no usable pixels; drag over the portrait photo itself.");
+      setDraftRect(null);
+      drawOverlay(null);
+      return;
+    }
+    const kind = nextKind;
+    const updated = [...selectionsRef.current.filter((selection) => selection.kind !== kind), { kind, rect: draftRect, stats }];
+    selectionsRef.current = updated;
+    setSelections(updated);
+    setDraftRect(null);
+    drawOverlay(null);
+    setPhotoError(null);
+    publish(updated);
+    if (kind === "portrait") setNextKind("ghost");
+  };
+
+  const clearPhoto = (): void => {
+    selectionsRef.current = [];
+    setSelections([]);
+    setDraftRect(null);
+    setNextKind("portrait");
+    setPhotoError(null);
+    publish([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="mb-5 border-b border-slate-200 pb-4">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Section 3</p>
+        <h2 className="mt-1 text-lg font-semibold text-slate-950">Photo color check (optional)</h2>
+        <p className="mt-1 text-sm text-slate-500">The image never leaves this device — only five color numbers are sent.</p>
+      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,application/pdf"
+        className="hidden"
+        disabled={disabled}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleFile(file);
+        }}
+      />
+      {!hasImage ? (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => fileInputRef.current?.click()}
+          className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-sm font-medium text-slate-600 transition hover:border-blue-400 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <span className="text-2xl" aria-hidden>🖼</span>
+          Choose an image of the front of the card (PNG, JPG, or PDF)
+        </button>
+      ) : (
+        <div className="space-y-3">
+          <canvas
+            ref={canvasRef}
+            className={`w-full cursor-crosshair rounded-lg border border-slate-200 ${nextKind === "ghost" && selections.length > 0 ? "" : ""}`}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+          />
+          <p className="text-xs leading-5 text-slate-500">
+            {nextKind === "portrait"
+              ? "Drag a rectangle over the main portrait photo."
+              : selections.some((selection) => selection.kind === "ghost")
+                ? "Both areas selected. Drag again to replace a selection, or clear to start over."
+                : "Optional: drag a rectangle over the small ghost portrait, or clear to redo."}
+          </p>
+          {selections.length > 0 && (
+            <div className="grid gap-2 text-xs sm:grid-cols-2">
+              {selections.map((selection) => (
+                <p key={selection.kind} className="rounded-lg bg-slate-50 px-3 py-2">
+                  <span className="font-semibold text-slate-700">{selection.kind === "portrait" ? "Main portrait" : "Ghost portrait"}:</span>{" "}
+                  <span className="font-mono">warm {selection.stats.warmFraction.toFixed(2)}, R−B {selection.stats.rMinusB.toFixed(1)}</span>
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={clearPhoto} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">Clear photo selections</button>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">Choose a different image</button>
+          </div>
+        </div>
+      )}
+      {photoError && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{photoError}</div>}
+    </div>
+  );
+}
+
 export default function App() {
   const [form, setForm] = useState<ValidationForm>(initialForm);
   const [result, setResult] = useState<ValidationResponse | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [portraitStats, setPortraitStats] = useState<PhotoStats | null>(null);
+  const [ghostStats, setGhostStats] = useState<PhotoStats | null>(null);
 
   const scope = form.verificationScope;
   const frontActive = scope !== "back";
@@ -170,7 +396,7 @@ export default function App() {
     setError(null);
     setResult(null);
     try {
-      const response = await validateId(form);
+      const response = await validateId(form, portraitStats, ghostStats);
       setResult(response);
       setSubmitted(true);
     } catch (cause) {
@@ -185,6 +411,8 @@ export default function App() {
     setResult(null);
     setSubmitted(false);
     setError(null);
+    setPortraitStats(null);
+    setGhostStats(null);
   };
 
   return (
@@ -293,6 +521,8 @@ export default function App() {
                 */}
               </div>
             </section>
+
+            <PhotoSection disabled={!frontActive} onStats={(portrait, ghost) => { setPortraitStats(portrait); setGhostStats(ghost); }} />
 
             {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

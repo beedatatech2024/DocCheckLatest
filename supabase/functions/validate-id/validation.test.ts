@@ -2,6 +2,7 @@ import { validateInput, type ValidationInput } from "./validation.ts";
 
 const consistentCase: ValidationInput = {
   verificationScope: "both",
+  portraitStats: { meanR: 205, meanG: 150, meanB: 120, warmFraction: 1, rMinusB: 85 },
   lastName: "SIDDU MAGADI",
   firstName: "VENKATA",
   licenseNumber: "S352-1009-2688",
@@ -46,6 +47,33 @@ Deno.test("consistent sample passes every validation check", () => {
   for (const check of result.checks) {
     if (check.result !== "pass") throw new Error(`${check.id} did not pass`);
   }
+});
+
+Deno.test("photo color checks behave per thresholds", () => {
+  const warm = validateInput({ ...consistentCase, verificationScope: "front" }, new Date("2024-01-01T00:00:00.000Z"));
+  const portraitCheck = warm.checks.find((check) => check.id === "portrait_color");
+  if (portraitCheck?.result !== "pass") throw new Error(`Expected portrait pass, got ${portraitCheck?.result}`);
+
+  const teal = validateInput({ ...consistentCase, verificationScope: "front", portraitStats: { meanR: 65, meanG: 138, meanB: 136, warmFraction: 0, rMinusB: -71 } }, new Date("2024-01-01T00:00:00.000Z"));
+  const tealCheck = teal.checks.find((check) => check.id === "portrait_color");
+  if (tealCheck?.result !== "fail") throw new Error(`Expected portrait fail, got ${tealCheck?.result}`);
+  if (!tealCheck.detail.includes("cyan/teal cast")) throw new Error("Expected cyan/teal reason");
+
+  const mixed = validateInput({ ...consistentCase, verificationScope: "front", portraitStats: { meanR: 135, meanG: 144, meanB: 128, warmFraction: 0.5, rMinusB: 7 } }, new Date("2024-01-01T00:00:00.000Z"));
+  const mixedCheck = mixed.checks.find((check) => check.id === "portrait_color");
+  if (mixedCheck?.result !== "skipped") throw new Error(`Expected portrait review, got ${mixedCheck?.result}`);
+
+  const noPhoto = validateInput({ ...consistentCase, verificationScope: "front", portraitStats: undefined, ghostStats: undefined }, new Date("2024-01-01T00:00:00.000Z"));
+  const skippedCheck = noPhoto.checks.find((check) => check.id === "portrait_color");
+  if (skippedCheck?.result !== "skipped") throw new Error(`Expected portrait skipped, got ${skippedCheck?.result}`);
+
+  const ghostClose = validateInput({ ...consistentCase, verificationScope: "front", ghostStats: { meanR: 190, meanG: 145, meanB: 118, warmFraction: 0.85, rMinusB: 72 } }, new Date("2024-01-01T00:00:00.000Z"));
+  const ghostPass = ghostClose.checks.find((check) => check.id === "ghost_portrait_color");
+  if (ghostPass?.result !== "pass") throw new Error(`Expected ghost pass, got ${ghostPass?.result}`);
+
+  const ghostFar = validateInput({ ...consistentCase, verificationScope: "front", ghostStats: { meanR: 70, meanG: 140, meanB: 138, warmFraction: 0.1, rMinusB: -68 } }, new Date("2024-01-01T00:00:00.000Z"));
+  const ghostReview = ghostFar.checks.find((check) => check.id === "ghost_portrait_color");
+  if (ghostReview?.result !== "skipped") throw new Error(`Expected ghost review, got ${ghostReview?.result}`);
 });
 
 Deno.test("front-only mode passes on front checks alone", () => {

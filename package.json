@@ -13,6 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "@zxing/browser": "^0.2.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "tesseract.js": "^7.0.0"
