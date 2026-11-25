@@ -27,12 +27,11 @@ const initialForm: ValidationForm = {
   backClassDescription: "",
   backEndorsements: "",
   backRestrictions: "",
-  barcodeText: "",
 };
 
 const textInputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-sm font-medium text-slate-800";
-type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "issuingState" | "barcodeText" | "verificationScope">;
+type TextField = Exclude<keyof ValidationForm, "sex" | "limitedTerm" | "realId" | "issuingState" | "verificationScope">;
 
 interface TextFieldProps {
   id: string;
@@ -77,7 +76,6 @@ function StatusIcon({ result }: { result: CheckResult }) {
 const groupTitles: Record<CheckGroup, string> = {
   front: "Front checks",
   front_back: "Front vs. back checks",
-  barcode: "Barcode checks",
 };
 
 function ResultPanel({ result, form }: { result: ValidationResponse; form: ValidationForm }) {
@@ -102,16 +100,8 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
             The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. the state motor-vehicle agency or an ID verification service).
           </p>
         )}
-        {result.checks.some((check) => check.group === "barcode") && (
-          <p className="mt-4 border-t border-emerald-200 pt-4 text-sm leading-6">Barcode checks are a screening signal. They cannot prove a card is genuine.</p>
-        )}
-      </div>
 
-      {result.coverage && (
-        <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-          <span className="font-semibold text-slate-800">Coverage:</span> {result.coverage === "medium" ? "Medium — barcode checks ran alongside the printed-field checks." : "Low — barcode checks did not run, so only the printed fields were screened."}
-        </p>
-      )}
+      </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-base font-semibold text-slate-900">Submitted values</h2>
@@ -222,7 +212,7 @@ export default function App() {
           <div className="mb-5">
             <p className="text-sm font-semibold uppercase tracking-[0.16em] text-blue-700">Two-sided card review</p>
             <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">Enter the printed license fields</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">The secure service compares the front, back, and optional barcode values. Enter only what is printed on the card.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-600">The secure service compares the printed values from the front and back. Enter only what is printed on the card.</p>
             <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Verification mode">
               {([["front", "Front only"], ["back", "Back only"], ["both", "Front + back"]] as const).map(([mode, label]) => (
                 <button
@@ -324,13 +314,6 @@ export default function App() {
                 <div className="sm:col-span-2"><TextField id="backClassDescription" label="Class description" value={form.backClassDescription} onChange={(event) => updateText("backClassDescription", event.target.value)} placeholder="Single Veh GVWR 16000 or Less Except Cycles" required={backActive} disabled={!backActive} /></div>
                 <TextField id="backEndorsements" label="Endorsements" value={form.backEndorsements} onChange={(event) => updateText("backEndorsements", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
                 <TextField id="backRestrictions" label="Restrictions" value={form.backRestrictions} onChange={(event) => updateText("backRestrictions", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
-                {/* Temporarily disabled while a better scanning process is evaluated.
-                <div className="sm:col-span-2">
-                  <label className={labelClass} htmlFor="barcodeText">Decoded barcode text <span className="font-normal text-slate-500">(optional)</span></label>
-                  <textarea id="barcodeText" value={form.barcodeText} onChange={(event) => setForm((current) => ({ ...current, barcodeText: event.target.value }))} className={`${textInputClass} min-h-32 resize-y font-mono`} placeholder="DAQS35206092688&#10;DBB03261992&#10;DCSMAGADI&#10;DACVENKATA" autoComplete="off" disabled={!backActive} />
-                  <p className="mt-1 text-xs text-slate-500">Paste raw AAMVA-style lines from a barcode scanner or decoder app.</p>
-                </div>
-                */}
               </div>
             </section>
 

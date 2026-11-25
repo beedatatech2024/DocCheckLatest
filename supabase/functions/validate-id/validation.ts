@@ -1,6 +1,6 @@
 import { z } from "npm:zod@3.25.76";
 import { checkLicenseNumber, expectedNameCode, LICENSE_RE } from "./ilLicense.ts";
-import { getStateRule, type StateRule, type SupportedState } from "./stateRules/index.ts";
+import { getStateRule, type StateRule } from "./stateRules/index.ts";
 
 export const validationConfig = {
   minimumAgeAtIssue: 15,
@@ -19,7 +19,6 @@ export const validationConfig = {
   },
 } as const;
 
-const requiredText = z.string().trim().min(1).max(120);
 const optionalText = z.string().trim().max(120).optional().default("");
 const optionalShortText = z.string().trim().max(40).optional().default("");
 
@@ -49,7 +48,6 @@ const baseInputSchema = z.object({
   backClassDescription: optionalText,
   backEndorsements: optionalText,
   backRestrictions: optionalText,
-  barcodeText: z.string().max(20000).optional().default(""),
 });
 
 export const inputSchema = baseInputSchema.superRefine((input, context) => {
@@ -78,9 +76,8 @@ export const inputSchema = baseInputSchema.superRefine((input, context) => {
 
 export type ValidationInput = z.infer<typeof baseInputSchema>;
 export type VerificationScope = "front" | "back" | "both";
-export type Coverage = "low" | "medium";
 export type CheckResult = "pass" | "fail" | "skipped";
-export type CheckGroup = "front" | "front_back" | "barcode";
+export type CheckGroup = "front" | "front_back";
 
 export interface ValidationCheck {
   id: string;
@@ -94,7 +91,6 @@ export interface ValidationCheck {
 export interface ValidationResponse {
   status: "passed" | "failed" | "review";
   checks: ValidationCheck[];
-  coverage?: Coverage;
 }
 
 function normalizeLetters(value: string): string {
@@ -103,10 +99,6 @@ function normalizeLetters(value: string): string {
 
 function normalizeText(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
-}
-
-function digitsOnly(value: string): string {
-  return value.replace(/\D/g, "");
 }
 
 function normalizeLicense(value: string): string {
@@ -162,39 +154,13 @@ function makeCheck(
   return heuristic === undefined ? base : { ...base, heuristic };
 }
 
-interface ParsedBarcode {
-  fields: Map<string, string>;
-  iin: string | null;
-  standardFieldCount: number;
-}
-
-function parseBarcode(raw: string): ParsedBarcode {
-  const fields = new Map<string, string>();
-  let standardFieldCount = 0;
-  for (const line of raw.split(/\r?\n/)) {
-    const match = /^\s*([A-Z]{3})(?:[:\s]?)(.*)$/i.exec(line);
-    if (!match || !match[2].trim() || match[1].toUpperCase().startsWith("Z")) continue;
-    fields.set(match[1].toUpperCase(), match[2].trim());
-    standardFieldCount += 1;
-  }
-  const headerMatch = /(?:^|[\r\n])\s*@?ANSI\s+(\d{6})/i.exec(raw);
-  return { fields, iin: headerMatch?.[1] ?? null, standardFieldCount };
-}
-
-function isTruthyIndicator(value: string): boolean | null {
-  const normalized = normalizeText(value);
-  if (["1", "Y", "YES", "TRUE", "T", "L", "LIMITED", "F", "REAL ID", "COMPLIANT", "STAR"].includes(normalized)) return true;
-  if (["0", "N", "NO", "FALSE", "NONE", "NOT LIMITED", "NOT REAL ID", "NONCOMPLIANT"].includes(normalized)) return false;
-  return null;
-}
-
-function responseForChecks(checks: ValidationCheck[], coverage?: Coverage): ValidationResponse {
+function responseForChecks(checks: ValidationCheck[]): ValidationResponse {
   const status = checks.some((check) => check.result === "fail")
     ? "failed"
     : checks.some((check) => check.result === "skipped")
       ? "review"
       : "passed";
-  return coverage ? { status, checks, coverage } : { status, checks };
+  return { status, checks };
 }
 
 function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse {
@@ -234,92 +200,7 @@ function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse
   const revDateIsPast = Boolean(revDate && revDate < today);
   checks.push(makeCheck("front_back", "revision_date", "Revision date", revDateIsPast ? "pass" : stateRule ? "skipped" : "fail", revDateIsPast ? "The revision date is valid and in the past." : stateRule ? "No revision-date rule is configured for this state." : "The revision date must be a valid date in the past."));
 
-  if (!input.barcodeText.trim()) {
-    checks.push(makeCheck("barcode", "barcode_format", "Barcode format", "skipped", "No decoded barcode text was provided."));
-  } else {
-    const parsedBarcode = parseBarcode(input.barcodeText);
-    const unreadable = parsedBarcode.standardFieldCount === 0;
-    const result = unreadable && stateRule ? stateRule.unreadableBarcodeResult : unreadable ? "fail" : "pass";
-    const detail = unreadable && stateRule
-      ? stateRule.unreadableBarcodeReason
-      : unreadable
-        ? "No standard AAMVA elements were found."
-        : `Parsed ${parsedBarcode.standardFieldCount} standard AAMVA element(s).`;
-    checks.push(makeCheck("barcode", "barcode_format", "Barcode format", result, detail));
-    if (stateRule) addBarcodeIinCheck(checks, parsedBarcode, stateRule);
-  }
-  for (const [id, name] of [["barcode_license_number", "Barcode license number"], ["barcode_date_of_birth", "Barcode date of birth"], ["barcode_last_name", "Barcode last name"], ["barcode_first_name", "Barcode first name"], ["barcode_expiration", "Barcode expiration date"], ["barcode_issue_date", "Barcode issue date"], ["barcode_class", "Barcode class"], ["barcode_state", "Barcode issuing state"]] as const) {
-    checks.push(makeCheck("barcode", id, name, "skipped", "Front values were not provided for a barcode comparison."));
-  }
   return responseForChecks(checks);
-}
-
-function addBarcodeCheck(
-  checks: ValidationCheck[],
-  fields: Map<string, string>,
-  id: string,
-  name: string,
-  code: string,
-  expected: string,
-  detailLabel: string,
-  normalize: (value: string) => string = normalizeText,
-): void {
-  const actual = fields.get(code);
-  if (!actual) {
-    checks.push(makeCheck("barcode", id, name, "skipped", `Barcode element ${code} was not provided.`));
-    return;
-  }
-  const matches = normalize(actual) === normalize(expected);
-  checks.push(makeCheck(
-    "barcode",
-    id,
-    name,
-    matches ? "pass" : "fail",
-    matches ? `${detailLabel} matches the front card.` : `Expected ${detailLabel} ${expected}, found ${actual}.`,
-  ));
-}
-
-function addBarcodeIinCheck(checks: ValidationCheck[], parsed: ParsedBarcode, stateRule: StateRule): void {
-  if (!parsed.iin) {
-    checks.push(makeCheck("barcode", "barcode_iin", "Barcode issuer identifier", "skipped", "The barcode issuer identifier was not readable."));
-    return;
-  }
-  const matches = parsed.iin === stateRule.iin;
-  checks.push(makeCheck(
-    "barcode",
-    "barcode_iin",
-    "Barcode issuer identifier",
-    matches ? "pass" : "fail",
-    matches ? `The barcode IIN matches ${stateRule.code}.` : `Expected the ${stateRule.code} IIN ${stateRule.iin}, found ${parsed.iin}.`,
-  ));
-}
-
-function addIndicatorCheck(
-  checks: ValidationCheck[],
-  fields: Map<string, string>,
-  code: string,
-  id: string,
-  name: string,
-  expected: boolean,
-): void {
-  const actual = fields.get(code);
-  if (!actual) {
-    checks.push(makeCheck("barcode", id, name, "skipped", `Barcode element ${code} was not provided.`));
-    return;
-  }
-  const actualIndicator = isTruthyIndicator(actual);
-  if (actualIndicator === null) {
-    checks.push(makeCheck("barcode", id, name, "skipped", `Barcode element ${code} was not recognizable.`));
-    return;
-  }
-  const matches = actualIndicator === expected;
-  checks.push(makeCheck(
-    "barcode",
-    id,
-    name,
-    matches ? "pass" : "fail",
-    matches ? `Barcode ${code} matches the front marking.` : `Barcode ${code} does not match the front marking.`,
-  ));
 }
 
 export function validateInput(input: ValidationInput, now: Date = new Date()): ValidationResponse {
@@ -532,53 +413,8 @@ export function validateInput(input: ValidationInput, now: Date = new Date()): V
     revDateIsPast ? "The revision date is valid and in the past." : "The revision date must be a valid date in the past.",
   ));
 
-  const barcodeChecks: ValidationCheck[] = [];
-  const hasBarcodeText = Boolean(input.barcodeText.trim());
-  if (!hasBarcodeText) {
-    for (const [id, name] of [
-      ["barcode_format", "Barcode format"],
-      ["barcode_iin", "Barcode issuer identifier"],
-      ["barcode_license_number", "Barcode license number"],
-      ["barcode_date_of_birth", "Barcode date of birth"],
-      ["barcode_last_name", "Barcode last name"],
-      ["barcode_first_name", "Barcode first name"],
-      ["barcode_expiration", "Barcode expiration date"],
-      ["barcode_issue_date", "Barcode issue date"],
-      ["barcode_class", "Barcode class"],
-      ["barcode_state", "Barcode issuing state"],
-    ] as const) {
-      barcodeChecks.push(makeCheck("barcode", id, name, "skipped", "No decoded barcode text was provided."));
-    }
-  } else {
-    const parsedBarcode = parseBarcode(input.barcodeText);
-    const unreadable = parsedBarcode.standardFieldCount === 0;
-    const barcodeResult = unreadable && stateRule ? stateRule.unreadableBarcodeResult : unreadable ? "fail" : "pass";
-    const barcodeDetail = unreadable && stateRule
-      ? stateRule.unreadableBarcodeReason
-      : unreadable
-        ? "No standard AAMVA elements were found."
-        : `Parsed ${parsedBarcode.standardFieldCount} standard AAMVA element(s).`;
-    barcodeChecks.push(makeCheck("barcode", "barcode_format", "Barcode format", barcodeResult, barcodeDetail));
-    if (stateRule) addBarcodeIinCheck(barcodeChecks, parsedBarcode, stateRule);
-    const fields = parsedBarcode.fields;
-    addBarcodeCheck(barcodeChecks, fields, "barcode_license_number", "Barcode license number", "DAQ", input.licenseNumber, "the license number", normalizeLicense);
-    addBarcodeCheck(barcodeChecks, fields, "barcode_date_of_birth", "Barcode date of birth", "DBB", dateOfBirth ? formatUsDate(dateOfBirth) : input.dateOfBirth, "the date of birth", digitsOnly);
-    addBarcodeCheck(barcodeChecks, fields, "barcode_last_name", "Barcode last name", "DCS", input.lastName, "the last name");
-    addBarcodeCheck(barcodeChecks, fields, "barcode_first_name", "Barcode first name", "DAC", input.firstName, "the first name");
-    addBarcodeCheck(barcodeChecks, fields, "barcode_expiration", "Barcode expiration date", "DBA", expirationDate ? formatUsDate(expirationDate) : input.expirationDate, "the expiration date", digitsOnly);
-    addBarcodeCheck(barcodeChecks, fields, "barcode_issue_date", "Barcode issue date", "DBD", issueDate ? formatUsDate(issueDate) : input.issueDate, "the issue date", digitsOnly);
-    addBarcodeCheck(barcodeChecks, fields, "barcode_class", "Barcode class", "DCA", input.licenseClass, "the license class");
-    addBarcodeCheck(barcodeChecks, fields, "barcode_state", "Barcode issuing state", "DAJ", input.issuingState, "the issuing state");
-    if (stateRule?.compareLimitedTerm) addIndicatorCheck(barcodeChecks, fields, "DDD", "barcode_limited_term", "Barcode limited-term indicator", input.limitedTerm);
-    if (stateRule?.compareRealId) addIndicatorCheck(barcodeChecks, fields, "DDA", "barcode_real_id", "Barcode REAL ID marker", input.realId);
-  }
-  checks.push(...barcodeChecks);
-
   const scopedChecks = input.verificationScope === "front"
-    ? checks.filter((check) => check.group === "front" || check.group === "barcode")
+    ? checks.filter((check) => check.group === "front")
     : checks;
-  const coverage: Coverage | undefined = stateRule
-    ? hasBarcodeText ? "medium" : "low"
-    : undefined;
-  return responseForChecks(scopedChecks, coverage);
+  return responseForChecks(scopedChecks);
 }
