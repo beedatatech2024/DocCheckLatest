@@ -10,9 +10,20 @@ const consistentCase: ValidationInput = {
   expirationDate: "2024-03-26",
   documentDiscriminator: "20200401-IL-01",
   secretaryOfState: "Jesse White",
+  licenseClass: "D",
+  frontEndorsements: "NONE",
+  frontRestrictions: "NONE",
   limitedTerm: false,
   heightInches: "68",
   weightPounds: "170",
+  backLicenseNumber: "S35210092688",
+  backFormSeriesCode: "ILSORL01",
+  backRevDate: "01/01/2020",
+  backDateOfBirth: "03/26/1992",
+  backClassDescription: "Single Veh GVWR 16000 or Less Except Cycles",
+  backEndorsements: "NONE",
+  backRestrictions: "NONE",
+  barcodeText: "DAQS35210092688\nDBB03261992\nDCSSIDDU MAGADI\nDACVENKATA\nDBA03262024\nDBD04012020\nDCAD\nDAJIL",
 };
 
 const inconsistentCase: ValidationInput = {
