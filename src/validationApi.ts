@@ -17,6 +17,7 @@ export interface ValidationResponse {
 }
 
 export interface ValidationForm {
+  verificationScope: "front" | "back" | "both";
   lastName: string;
   firstName: string;
   licenseNumber: string;

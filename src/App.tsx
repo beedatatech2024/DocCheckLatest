@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { validateId, type CheckGroup, type CheckResult, type ValidationForm, type ValidationResponse } from "./validationApi";
 
 const initialForm: ValidationForm = {
+  verificationScope: "both",
   lastName: "",
   firstName: "",
   licenseNumber: "",
@@ -41,13 +42,14 @@ interface TextFieldProps {
   required?: boolean;
   mono?: boolean;
   helper?: string;
+  disabled?: boolean;
 }
 
-function TextField({ id, label, value, onChange, type = "text", placeholder, required = false, mono = false, helper }: TextFieldProps) {
+function TextField({ id, label, value, onChange, type = "text", placeholder, required = false, mono = false, helper, disabled = false }: TextFieldProps) {
   return (
     <div>
       <label className={labelClass} htmlFor={id}>{label}{required && <span className="text-red-600"> *</span>}</label>
-      <input id={id} type={type} value={value} onChange={onChange} className={`${textInputClass} ${mono ? "font-mono" : ""}`} placeholder={placeholder} autoComplete="off" required={required} />
+      <input id={id} type={type} value={value} onChange={onChange} className={`${textInputClass} ${mono ? "font-mono" : ""} ${disabled ? "cursor-not-allowed bg-slate-100 text-slate-400" : ""}`} placeholder={placeholder} autoComplete="off" required={required} disabled={disabled} />
       {helper && <p className="mt-1 text-xs text-slate-500">{helper}</p>}
     </div>
   );
@@ -95,7 +97,7 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
         </div>
         {result.status === "passed" && (
           <p className="mt-4 border-t border-emerald-200 pt-4 text-sm font-medium leading-6">
-            Front, back and barcode data are consistent. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. Illinois Secretary of State or an ID verification service).
+            The submitted card data is consistent for the selected verification mode. This does not prove the card is authentic. Verify with an ID scanner and an authoritative source (e.g. Illinois Secretary of State or an ID verification service).
           </p>
         )}
       </div>
@@ -103,10 +105,10 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-base font-semibold text-slate-900">Submitted values</h2>
         <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-          <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Front license:</span> <span className="font-mono font-semibold">{maskLicenseNumber(form.licenseNumber)}</span></p>
-          <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Front DOB:</span> <span className="font-mono font-semibold">{maskDate(form.dateOfBirth)}</span></p>
-          <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Back license:</span> <span className="font-mono font-semibold">{maskLicenseNumber(form.backLicenseNumber)}</span></p>
-          <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Back DOB:</span> <span className="font-mono font-semibold">{maskDate(form.backDateOfBirth)}</span></p>
+          {form.licenseNumber && <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Front license:</span> <span className="font-mono font-semibold">{maskLicenseNumber(form.licenseNumber)}</span></p>}
+          {form.dateOfBirth && <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Front DOB:</span> <span className="font-mono font-semibold">{maskDate(form.dateOfBirth)}</span></p>}
+          {form.backLicenseNumber && <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Back license:</span> <span className="font-mono font-semibold">{maskLicenseNumber(form.backLicenseNumber)}</span></p>}
+          {form.backDateOfBirth && <p className="rounded-lg bg-slate-50 px-3 py-2"><span className="text-slate-500">Back DOB:</span> <span className="font-mono font-semibold">{maskDate(form.backDateOfBirth)}</span></p>}
         </div>
       </div>
 
@@ -116,7 +118,7 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
           <p className="mt-1 text-sm text-slate-500">Every rule is grouped by the data it compares.</p>
         </div>
         <div className="space-y-5 p-4">
-          {(Object.keys(groupTitles) as CheckGroup[]).map((group) => {
+          {(Object.keys(groupTitles) as CheckGroup[]).filter((group) => result.checks.some((check) => check.group === group)).map((group) => {
             const groupChecks = result.checks.filter((check) => check.group === group);
             return (
               <section key={group}>
@@ -153,6 +155,10 @@ export default function App() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const scope = form.verificationScope;
+  const frontActive = scope !== "back";
+  const backActive = scope !== "front";
 
   const updateText = (field: TextField, value: string): void => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -205,6 +211,18 @@ export default function App() {
             <p className="text-sm font-semibold uppercase tracking-[0.16em] text-blue-700">Two-sided card review</p>
             <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">Enter the printed license fields</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">The secure service compares the front, back, and optional barcode values. Enter only what is printed on the card.</p>
+            <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Verification mode">
+              {([["front", "Front only"], ["back", "Back only"], ["both", "Front + back"]] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => { setForm((current) => ({ ...current, verificationScope: mode })); setResult(null); setSubmitted(false); setError(null); }}
+                  className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${scope === mode ? "border-blue-700 bg-blue-700 text-white shadow-sm" : "border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <form onSubmit={handleSubmit} autoComplete="off" className="space-y-5">
@@ -212,33 +230,33 @@ export default function App() {
               <div className="mb-5 border-b border-slate-200 pb-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Section 1</p>
                 <h2 className="mt-1 text-lg font-semibold text-slate-950">Front of card</h2>
-                <p className="mt-1 text-sm text-slate-500">Enter the values printed on the front.</p>
+                <p className="mt-1 text-sm text-slate-500">{frontActive ? "Enter the values printed on the front." : "Not used in back-only mode."}</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="lastName" label="Last name" value={submitted ? form.lastName : form.lastName} onChange={(event) => updateText("lastName", event.target.value)} required helper="Line 1 on the card" />
-                <TextField id="firstName" label="First name" value={form.firstName} onChange={(event) => updateText("firstName", event.target.value)} required helper="Line 2 on the card" />
+                <TextField id="lastName" label="Last name" value={submitted ? form.lastName : form.lastName} onChange={(event) => updateText("lastName", event.target.value)} required={frontActive} disabled={!frontActive} helper="Line 1 on the card" />
+                <TextField id="firstName" label="First name" value={form.firstName} onChange={(event) => updateText("firstName", event.target.value)} required={frontActive} disabled={!frontActive} helper="Line 2 on the card" />
                 <div className="sm:col-span-2">
-                  <label className={labelClass} htmlFor="licenseNumber">License number <span className="text-red-600"> *</span></label>
-                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskLicenseNumber(form.licenseNumber)}</div> : <input id="licenseNumber" value={form.licenseNumber} onChange={(event) => updateText("licenseNumber", event.target.value.toUpperCase())} className={`${textInputClass} font-mono`} placeholder="A123-4567-8901" autoComplete="off" required />}
+                  <label className={labelClass} htmlFor="licenseNumber">License number {frontActive && <span className="text-red-600"> *</span>}</label>
+                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskLicenseNumber(form.licenseNumber)}</div> : <input id="licenseNumber" value={form.licenseNumber} onChange={(event) => updateText("licenseNumber", event.target.value.toUpperCase())} className={`${textInputClass} font-mono`} placeholder="A123-4567-8901" autoComplete="off" required={frontActive} disabled={!frontActive} />}
                   <p className="mt-1 text-xs text-slate-500">Format: one letter, then 3-4-4 digits</p>
                 </div>
                 <div>
-                  <label className={labelClass} htmlFor="dateOfBirth">Date of birth <span className="text-red-600"> *</span></label>
-                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskDate(form.dateOfBirth)}</div> : <input id="dateOfBirth" type="date" value={form.dateOfBirth} onChange={(event) => updateText("dateOfBirth", event.target.value)} className={textInputClass} required />}
+                  <label className={labelClass} htmlFor="dateOfBirth">Date of birth {frontActive && <span className="text-red-600"> *</span>}</label>
+                  {submitted ? <div className={`${textInputClass} bg-slate-50 font-mono`}>{maskDate(form.dateOfBirth)}</div> : <input id="dateOfBirth" type="date" value={form.dateOfBirth} onChange={(event) => updateText("dateOfBirth", event.target.value)} className={textInputClass} required={frontActive} disabled={!frontActive} />}
                 </div>
                 <div>
-                  <label className={labelClass} htmlFor="sex">Sex <span className="text-red-600"> *</span></label>
-                  <select id="sex" value={form.sex} onChange={(event) => setForm((current) => ({ ...current, sex: event.target.value as "M" | "F" }))} className={textInputClass}>
+                  <label className={labelClass} htmlFor="sex">Sex {frontActive && <span className="text-red-600"> *</span>}</label>
+                  <select id="sex" value={form.sex} onChange={(event) => setForm((current) => ({ ...current, sex: event.target.value as "M" | "F" }))} className={textInputClass} disabled={!frontActive}>
                     <option value="M">M</option><option value="F">F</option>
                   </select>
                 </div>
-                <TextField id="issueDate" label="Issue date" type="date" value={form.issueDate} onChange={(event) => updateText("issueDate", event.target.value)} required />
-                <TextField id="expirationDate" label="Expiration date" type="date" value={form.expirationDate} onChange={(event) => updateText("expirationDate", event.target.value)} required />
-                <TextField id="documentDiscriminator" label="Document discriminator (DD)" value={form.documentDiscriminator} onChange={(event) => updateText("documentDiscriminator", event.target.value.toUpperCase())} required mono />
-                <TextField id="secretaryOfState" label="Secretary of State name" value={form.secretaryOfState} onChange={(event) => updateText("secretaryOfState", event.target.value)} placeholder="Jesse White" required />
-                <TextField id="licenseClass" label="License class" value={form.licenseClass} onChange={(event) => updateText("licenseClass", event.target.value.toUpperCase())} placeholder="D" required />
-                <TextField id="frontEndorsements" label="Front endorsements" value={form.frontEndorsements} onChange={(event) => updateText("frontEndorsements", event.target.value)} placeholder="NONE" required />
-                <TextField id="frontRestrictions" label="Front restrictions" value={form.frontRestrictions} onChange={(event) => updateText("frontRestrictions", event.target.value)} placeholder="NONE" required />
+                <TextField id="issueDate" label="Issue date" type="date" value={form.issueDate} onChange={(event) => updateText("issueDate", event.target.value)} required={frontActive} disabled={!frontActive} />
+                <TextField id="expirationDate" label="Expiration date" type="date" value={form.expirationDate} onChange={(event) => updateText("expirationDate", event.target.value)} required={frontActive} disabled={!frontActive} />
+                <TextField id="documentDiscriminator" label="Document discriminator (DD)" value={form.documentDiscriminator} onChange={(event) => updateText("documentDiscriminator", event.target.value.toUpperCase())} required={frontActive} disabled={!frontActive} mono />
+                <TextField id="secretaryOfState" label="Secretary of State name" value={form.secretaryOfState} onChange={(event) => updateText("secretaryOfState", event.target.value)} placeholder="Jesse White" required={frontActive} disabled={!frontActive} />
+                <TextField id="licenseClass" label="License class" value={form.licenseClass} onChange={(event) => updateText("licenseClass", event.target.value.toUpperCase())} placeholder="D" required={frontActive} disabled={!frontActive} />
+                <TextField id="frontEndorsements" label="Front endorsements" value={form.frontEndorsements} onChange={(event) => updateText("frontEndorsements", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
+                <TextField id="frontRestrictions" label="Front restrictions" value={form.frontRestrictions} onChange={(event) => updateText("frontRestrictions", event.target.value)} placeholder="NONE" required={frontActive} disabled={!frontActive} />
               </div>
               <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex items-start gap-3">
@@ -252,23 +270,23 @@ export default function App() {
               </div>
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <section className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 ${backActive ? "" : "opacity-70"}`}>
               <div className="mb-5 border-b border-slate-200 pb-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Section 2</p>
                 <h2 className="mt-1 text-lg font-semibold text-slate-950">Back of card</h2>
-                <p className="mt-1 text-sm text-slate-500">Enter the printed values from the reverse side.</p>
+                <p className="mt-1 text-sm text-slate-500">{backActive ? "Enter the printed values from the reverse side." : "Not used in front-only mode."}</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField id="backLicenseNumber" label="Printed license number" value={form.backLicenseNumber} onChange={(event) => updateText("backLicenseNumber", event.target.value.toUpperCase())} placeholder="S35206092688" required mono helper="Enter without dashes" />
-                <TextField id="backFormSeriesCode" label="Form/series code" value={form.backFormSeriesCode} onChange={(event) => updateText("backFormSeriesCode", event.target.value.toUpperCase())} placeholder="ILSORL01" required mono />
-                <TextField id="backRevDate" label="Rev. date" value={form.backRevDate} onChange={(event) => updateText("backRevDate", event.target.value)} placeholder="MM/DD/YYYY" required />
-                <TextField id="backDateOfBirth" label="Printed date of birth" value={submitted ? maskDate(form.backDateOfBirth) : form.backDateOfBirth} onChange={(event) => updateText("backDateOfBirth", event.target.value)} placeholder="MM/DD/YYYY" required mono />
-                <div className="sm:col-span-2"><TextField id="backClassDescription" label="Class description" value={form.backClassDescription} onChange={(event) => updateText("backClassDescription", event.target.value)} placeholder="Single Veh GVWR 16000 or Less Except Cycles" required /></div>
-                <TextField id="backEndorsements" label="Endorsements" value={form.backEndorsements} onChange={(event) => updateText("backEndorsements", event.target.value)} placeholder="NONE" required />
-                <TextField id="backRestrictions" label="Restrictions" value={form.backRestrictions} onChange={(event) => updateText("backRestrictions", event.target.value)} placeholder="NONE" required />
+                <TextField id="backLicenseNumber" label="Printed license number" value={form.backLicenseNumber} onChange={(event) => updateText("backLicenseNumber", event.target.value.toUpperCase())} placeholder="S35206092688" required={backActive} disabled={!backActive} mono helper="Enter without dashes" />
+                <TextField id="backFormSeriesCode" label="Form/series code" value={form.backFormSeriesCode} onChange={(event) => updateText("backFormSeriesCode", event.target.value.toUpperCase())} placeholder="ILSORL01" required={backActive} disabled={!backActive} mono />
+                <TextField id="backRevDate" label="Rev. date" value={form.backRevDate} onChange={(event) => updateText("backRevDate", event.target.value)} placeholder="MM/DD/YYYY" required={backActive} disabled={!backActive} />
+                <TextField id="backDateOfBirth" label="Printed date of birth" value={submitted ? maskDate(form.backDateOfBirth) : form.backDateOfBirth} onChange={(event) => updateText("backDateOfBirth", event.target.value)} placeholder="MM/DD/YYYY" required={backActive} disabled={!backActive} mono />
+                <div className="sm:col-span-2"><TextField id="backClassDescription" label="Class description" value={form.backClassDescription} onChange={(event) => updateText("backClassDescription", event.target.value)} placeholder="Single Veh GVWR 16000 or Less Except Cycles" required={backActive} disabled={!backActive} /></div>
+                <TextField id="backEndorsements" label="Endorsements" value={form.backEndorsements} onChange={(event) => updateText("backEndorsements", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
+                <TextField id="backRestrictions" label="Restrictions" value={form.backRestrictions} onChange={(event) => updateText("backRestrictions", event.target.value)} placeholder="NONE" required={backActive} disabled={!backActive} />
                 <div className="sm:col-span-2">
                   <label className={labelClass} htmlFor="barcodeText">Decoded barcode text <span className="font-normal text-slate-500">(optional)</span></label>
-                  <textarea id="barcodeText" value={form.barcodeText} onChange={(event) => setForm((current) => ({ ...current, barcodeText: event.target.value }))} className={`${textInputClass} min-h-32 resize-y font-mono`} placeholder="DAQS35206092688&#10;DBB03261992&#10;DCSMAGADI&#10;DACVENKATA" autoComplete="off" />
+                  <textarea id="barcodeText" value={form.barcodeText} onChange={(event) => setForm((current) => ({ ...current, barcodeText: event.target.value }))} className={`${textInputClass} min-h-32 resize-y font-mono`} placeholder="DAQS35206092688&#10;DBB03261992&#10;DCSMAGADI&#10;DACVENKATA" autoComplete="off" disabled={!backActive} />
                   <p className="mt-1 text-xs text-slate-500">Paste raw AAMVA-style lines from a barcode scanner or decoder app.</p>
                 </div>
               </div>
@@ -277,13 +295,13 @@ export default function App() {
             {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" onClick={handleClear} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Clear all</button>
-              <button type="submit" disabled={isSubmitting} className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Checking front and back…" : "Check consistency"}</button>
+              <button type="submit" disabled={isSubmitting} className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Checking…" : scope === "front" ? "Check front" : scope === "back" ? "Check back" : "Check consistency"}</button>
             </div>
           </form>
         </section>
 
         <section>
-          {!result && <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center lg:mt-[4.6rem]"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-2xl text-blue-700">✓</div><h2 className="mt-4 text-lg font-semibold text-slate-900">Your results will appear here</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">Submit both sides to see front checks, front-versus-back comparisons, and optional barcode checks.</p></div>}
+          {!result && <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center lg:mt-[4.6rem]"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-2xl text-blue-700">✓</div><h2 className="mt-4 text-lg font-semibold text-slate-900">Your results will appear here</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">Submit the card details to see the consistency checks for the selected verification mode.</p></div>}
           {result && <ResultPanel result={result} form={form} />}
         </section>
       </main>

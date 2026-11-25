@@ -18,36 +18,60 @@ export const validationConfig = {
   },
 } as const;
 
-const textField = z.string().trim().min(1).max(120);
-const optionalTextField = z.string().trim().max(20).optional().default("");
+const requiredText = z.string().trim().min(1).max(120);
+const optionalText = z.string().trim().max(120).optional().default("");
+const optionalShortText = z.string().trim().max(40).optional().default("");
 
-export const inputSchema = z.object({
-  lastName: textField,
-  firstName: textField,
-  licenseNumber: z.string().trim().max(40),
-  dateOfBirth: z.string().trim().max(20),
-  sex: z.enum(["M", "F"]),
-  issueDate: z.string().trim().max(20),
-  expirationDate: z.string().trim().max(20),
-  documentDiscriminator: textField.max(40),
-  secretaryOfState: textField,
-  licenseClass: textField.max(8),
-  frontEndorsements: textField,
-  frontRestrictions: textField,
+const baseInputSchema = z.object({
+  verificationScope: z.enum(["front", "back", "both"]).default("both"),
+  lastName: optionalText,
+  firstName: optionalText,
+  licenseNumber: optionalShortText,
+  dateOfBirth: optionalShortText,
+  sex: z.enum(["M", "F"]).optional().default("M"),
+  issueDate: optionalShortText,
+  expirationDate: optionalShortText,
+  documentDiscriminator: optionalShortText,
+  secretaryOfState: optionalText,
+  licenseClass: optionalShortText,
+  frontEndorsements: optionalText,
+  frontRestrictions: optionalText,
   limitedTerm: z.boolean().default(false),
-  heightInches: optionalTextField,
-  weightPounds: optionalTextField,
-  backLicenseNumber: textField.max(40),
-  backFormSeriesCode: textField.max(40),
-  backRevDate: textField.max(20),
-  backDateOfBirth: textField.max(20),
-  backClassDescription: textField,
-  backEndorsements: textField,
-  backRestrictions: textField,
+  heightInches: optionalShortText,
+  weightPounds: optionalShortText,
+  backLicenseNumber: optionalShortText,
+  backFormSeriesCode: optionalShortText,
+  backRevDate: optionalShortText,
+  backDateOfBirth: optionalShortText,
+  backClassDescription: optionalText,
+  backEndorsements: optionalText,
+  backRestrictions: optionalText,
   barcodeText: z.string().max(20000).optional().default(""),
 });
 
-export type ValidationInput = z.infer<typeof inputSchema>;
+export const inputSchema = baseInputSchema.superRefine((input, context) => {
+  const frontFields: Array<keyof ValidationInput> = [
+    "lastName", "firstName", "licenseNumber", "dateOfBirth", "issueDate", "expirationDate",
+    "documentDiscriminator", "secretaryOfState", "licenseClass", "frontEndorsements", "frontRestrictions",
+  ];
+  const backFields: Array<keyof ValidationInput> = [
+    "backLicenseNumber", "backFormSeriesCode", "backRevDate", "backDateOfBirth",
+    "backClassDescription", "backEndorsements", "backRestrictions",
+  ];
+  const requiredFields = input.verificationScope === "front"
+    ? frontFields
+    : input.verificationScope === "back"
+      ? backFields
+      : [...frontFields, ...backFields];
+  for (const field of requiredFields) {
+    if (typeof input[field] === "string" && !input[field].trim()) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Required for the selected verification mode." });
+    }
+  }
+});
+
+export type ValidationInput = z.infer<typeof baseInputSchema>;
+export type VerificationScope = "front" | "back" | "both";
 export type CheckResult = "pass" | "fail" | "skipped";
 export type CheckGroup = "front" | "front_back" | "barcode";
 
@@ -139,6 +163,49 @@ function parseBarcode(raw: string): Map<string, string> {
   return fields;
 }
 
+function responseForChecks(checks: ValidationCheck[]): ValidationResponse {
+  const status = checks.some((check) => check.result === "fail")
+    ? "failed"
+    : checks.some((check) => check.result === "skipped")
+      ? "review"
+      : "passed";
+  return { status, checks };
+}
+
+function validateBackOnly(input: ValidationInput, now: Date): ValidationResponse {
+  const checks: ValidationCheck[] = [];
+  const compactNumber = normalizeLicense(input.backLicenseNumber);
+  const numberPass = /^[A-Z]\d{11}$/.test(compactNumber);
+  checks.push(makeCheck("front_back", "back_license_number", "Printed license number", numberPass ? "pass" : "fail", numberPass ? "The back license number has the expected letter-plus-digit format." : "Expected the back number without dashes in a letter-plus-11-digit format."));
+
+  const backDob = parseUsDate(input.backDateOfBirth);
+  checks.push(makeCheck("front_back", "back_date_of_birth", "Printed date of birth", backDob ? "pass" : "fail", backDob ? "The back date of birth is a valid date." : "Expected the back DOB in MM/DD/YYYY format."));
+
+  const knownClass = Object.values(validationConfig.classDescriptions).some((description) => normalizeText(description) === normalizeText(input.backClassDescription));
+  checks.push(makeCheck("front_back", "class_mapping", "Class description", knownClass ? "pass" : "skipped", knownClass ? "The back class description is recognized." : "The front class was not provided, so the back class mapping needs manual review."));
+  checks.push(makeCheck("front_back", "endorsements", "Endorsements", "pass", "The back endorsement value was recorded for standalone review."));
+  checks.push(makeCheck("front_back", "restrictions", "Restrictions", "pass", "The back restriction value was recorded for standalone review."));
+
+  const formCodeMatches = /^ILSORL\d{2}$/.test(input.backFormSeriesCode.toUpperCase());
+  checks.push(makeCheck("front_back", "form_series_code", "Form/series code", "pass", formCodeMatches ? "The form/series code matches ILSORL##." : `Warning: ${input.backFormSeriesCode} does not match the expected ILSORL## pattern.`));
+  const revDate = parseUsDate(input.backRevDate);
+  const today = new Date(`${formatIsoDate(now)}T00:00:00.000Z`);
+  const revDateIsPast = Boolean(revDate && revDate < today);
+  checks.push(makeCheck("front_back", "revision_date", "Revision date", revDateIsPast ? "pass" : "fail", revDateIsPast ? "The revision date is valid and in the past." : "The revision date must be a valid date in the past."));
+
+  if (!input.barcodeText.trim()) {
+    checks.push(makeCheck("barcode", "barcode_format", "Barcode format", "skipped", "No decoded barcode text was provided."));
+  } else {
+    const fields = parseBarcode(input.barcodeText);
+    const validLineCount = input.barcodeText.split(/\r?\n/).filter((line) => /^\s*[A-Z]{3}/i.test(line)).length;
+    checks.push(makeCheck("barcode", "barcode_format", "Barcode format", validLineCount > 0 ? "pass" : "fail", validLineCount > 0 ? `Parsed ${fields.size} AAMVA element(s).` : "No 3-letter AAMVA elements were found."));
+  }
+  for (const [id, name] of [["barcode_license_number", "Barcode license number"], ["barcode_date_of_birth", "Barcode date of birth"], ["barcode_last_name", "Barcode last name"], ["barcode_first_name", "Barcode first name"], ["barcode_expiration", "Barcode expiration date"], ["barcode_issue_date", "Barcode issue date"], ["barcode_class", "Barcode class"], ["barcode_state", "Barcode issuing state"]] as const) {
+    checks.push(makeCheck("barcode", id, name, "skipped", "Front values were not provided for a barcode comparison."));
+  }
+  return responseForChecks(checks);
+}
+
 function addBarcodeCheck(
   checks: ValidationCheck[],
   fields: Map<string, string>,
@@ -165,6 +232,8 @@ function addBarcodeCheck(
 }
 
 export function validateInput(input: ValidationInput, now: Date = new Date()): ValidationResponse {
+  if (input.verificationScope === "back") return validateBackOnly(input, now);
+
   const licenseNumber = input.licenseNumber.toUpperCase();
   const dateOfBirth = parseIsoDate(input.dateOfBirth);
   const issueDate = parseIsoDate(input.issueDate);
@@ -392,10 +461,8 @@ export function validateInput(input: ValidationInput, now: Date = new Date()): V
   }
   checks.push(...barcodeChecks);
 
-  const status = checks.some((check) => check.result === "fail")
-    ? "failed"
-    : checks.some((check) => check.result === "skipped")
-      ? "review"
-      : "passed";
-  return { status, checks };
+  const scopedChecks = input.verificationScope === "front"
+    ? checks.filter((check) => check.group === "front")
+    : checks;
+  return responseForChecks(scopedChecks);
 }

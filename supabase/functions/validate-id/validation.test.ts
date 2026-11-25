@@ -1,6 +1,7 @@
 import { validateInput, type ValidationInput } from "./validation.ts";
 
 const consistentCase: ValidationInput = {
+  verificationScope: "both",
   lastName: "SIDDU MAGADI",
   firstName: "VENKATA",
   licenseNumber: "S352-1009-2688",
@@ -45,6 +46,26 @@ Deno.test("consistent sample passes every validation check", () => {
   for (const check of result.checks) {
     if (check.result !== "pass") throw new Error(`${check.id} did not pass`);
   }
+});
+
+Deno.test("front-only mode passes on front checks alone", () => {
+  const result = validateInput({ ...consistentCase, verificationScope: "front" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (result.status !== "passed") throw new Error(`Expected passed, got ${result.status}`);
+  if (result.checks.some((check) => check.group !== "front")) throw new Error("Non-front checks leaked into front-only mode");
+});
+
+Deno.test("back-only mode reviews standalone back data", () => {
+  const result = validateInput({ ...consistentCase, verificationScope: "back", barcodeText: "" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (result.status !== "review") throw new Error(`Expected review, got ${result.status}`);
+  if (result.checks.some((check) => check.group === "front")) throw new Error("Front checks leaked into back-only mode");
+  for (const check of result.checks) {
+    if (check.group !== "barcode" && check.result === "fail") throw new Error(`${check.id} should not fail`);
+  }
+});
+
+Deno.test("back-only mode fails on invalid back data", () => {
+  const result = validateInput({ ...consistentCase, verificationScope: "back", backLicenseNumber: "12345", backRevDate: "01/01/2030", barcodeText: "" }, new Date("2024-01-01T00:00:00.000Z"));
+  if (result.status !== "failed") throw new Error(`Expected failed, got ${result.status}`);
 });
 
 Deno.test("each consistency check identifies the incorrect sample", () => {
