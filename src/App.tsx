@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { validateId, stateNames, type CheckGroup, type CheckResult, type UsState, type ValidationForm, type ValidationResponse } from "./validationApi";
+import { downloadValidationPdf } from "./pdfReport";
 
 const initialForm: ValidationForm = {
   issuingState: "IL",
@@ -90,12 +91,21 @@ function ResultPanel({ result, form }: { result: ValidationResponse; form: Valid
   return (
     <section className="space-y-4" aria-live="polite">
       <div className={`rounded-2xl border p-5 ${status.tone}`}>
-        <div className="flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 text-xl font-semibold">{status.icon}</span>
-          <div>
-            <h2 className="text-lg font-semibold">{status.title}</h2>
-            <p className="mt-1 text-sm leading-6 opacity-90">This is a screening aid, not proof of authenticity.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 text-xl font-semibold">{status.icon}</span>
+            <div>
+              <h2 className="text-lg font-semibold">{status.title}</h2>
+              <p className="mt-1 text-sm leading-6 opacity-90">This is a screening aid, not proof of authenticity.</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => downloadValidationPdf(form, result)}
+            className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-blue-400 hover:text-blue-700"
+          >
+            Download PDF
+          </button>
         </div>
         <p className="mt-3 inline-flex rounded-lg border border-white/60 bg-white/60 px-3 py-1.5 text-xs font-semibold">{stateNames[form.issuingState]} · Coverage: Low — printed-field checks only</p>
         {result.status === "passed" && (
